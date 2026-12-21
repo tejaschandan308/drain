@@ -13,35 +13,36 @@ The specks floating around him are the answers that still fit, one speck each.
 ## Rules
 
 - Each answer must fit every rule so far. No repeats, unless every remaining answer has been used.
-- Breaking a rule costs a life. Typos and repeats are free.
-- One hint per run: first letter and length.
+- A wrong answer costs a life and 5 points, then you try again. Typos and repeats are free.
+- **Skip** costs a life, scores 0 and shows an answer that would have worked. On the last life it becomes Give up.
+- One hint per run: first letter and length, for 5 points.
 - Suggestions always search the whole category, so they never give away what fits.
 
 ## Score
 
-Pressure in bar: `1,000 × round × rarity`, plus 2,000 per life left if you finish.
+Six rounds worth 5, 10, 15, 20, 25 and 25. That makes 100. You keep your points if you lose.
 
-| Rarity | Multiplier |
-|---|---|
-| Obvious | ×1 |
-| Solid | ×2 |
-| Rare | ×3 |
+Rare answers earn a 💎, which breaks ties but adds no points. What counts as rare is set by hand in `rarity.js` and the datasets.
 
-Rarity is set by hand in `public/rarity.js`. It is an editorial call, not measured from players. The result also shows the best score that puzzle allows.
-
-Ranks: Dust, Soot, Charcoal, Coal, Anthracite, Graphite, then Rough diamond, Diamond (60% of the best score) and Flawless diamond (80%, no lives lost, no hint).
+Finish with all six answered for a Diamond, a perfect 100 for a Flawless diamond, or with a skip for a Rough diamond. Run out of lives and you are somewhere between Dust and Graphite.
 
 ## Dailies
 
-Every daily in a category opens on a different rule until all usable rules have had a turn. `npm test` fails if openers or rules start repeating too often.
+The first 14 are hand-picked in `public/dailies.js`: a list of categories and rule ids. After those, the generator takes over. Early rules are always gentle and about things people know, not spelling.
+
+`npm test` fails if a hand-picked day has a rule that kills nothing, starts too hard, or ends on fewer than 3 or more than 9 answers.
+
+## Categories
+
+Countries, animals, candy, fast food, Disney and Pixar, U.S. states, NBA teams, capitals. The pop culture facts live in `datasets/fun-data.js` and were entered by hand. A `?` there marks a debatable fact, which always counts in the player's favour.
 
 ## Challenge links
 
-`#duel=3-<category>-<seed>-<cleared>-<lives>-<hints>-<bar>-<name>` opens the same puzzle with the sender's score to beat. A challenge on today's daily counts as your daily.
+`#duel=4-<category>-<seed>-<score>-<gems>-<rank>-<rounds reached>-<name>` opens the same puzzle with the sender's score to beat. A challenge on today's daily counts as your daily.
 
 ## Files
 
-- `vise.js` puzzles and matching, `rarity.js` tiers, score and ranks
+- `vise.js` puzzles and matching, `dailies.js` the hand-picked days, `rarity.js` score, ranks and rarity
 - `game.js` flow and interface, `stage.js` motion, `hero.js` the coal, `card.js` the share image
 - `audio.js` and `cues.js` generated sound, `media.js` fallback for iPhones that stay silent
 

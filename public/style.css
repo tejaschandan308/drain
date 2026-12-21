@@ -32,6 +32,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .rail { flex: 1; display: flex; gap: 4px; }
 .rail i { font-style: normal; flex: 1; height: 12px; background: var(--plate); position: relative; transition: background .2s; }
 .rail i.done { background: var(--c); }
+.rail i.skipped { background: linear-gradient(135deg, var(--c) 50%, var(--plate) 50%); }
 .rail i.now { background: var(--c); box-shadow: 0 0 0 2px var(--steel), 0 0 0 4px var(--cream); }
 .rail i.fail { background: repeating-linear-gradient(45deg, var(--bad) 0 4px, var(--steel) 4px 8px); }
 .rail i[data-rival]::after { content: attr(data-rival); position: absolute; top: 15px; right: 0; font-size: 11px; line-height: 1; white-space: nowrap; color: var(--yellow); }
@@ -40,6 +41,11 @@ button { cursor: pointer; touch-action: manipulation; }
 .title small { display: block; font-size: .2em; line-height: 1; letter-spacing: .34em; margin-right: -.34em; padding-bottom: .5em; font-stretch: 110%; color: var(--yellow); }
 .play-head { padding: 0 0 6px; }
 .noun { display: flex; justify-content: space-between; align-items: center; font-weight: 900; font-stretch: 116%; font-size: 22px; line-height: 1.1; padding-bottom: 8px; }
+.tally { display: flex; align-items: center; gap: 12px; flex: none; }
+#score { font-size: 26px; line-height: 1; color: var(--yellow); font-variant-numeric: tabular-nums; }
+#score.up { animation: up .4s cubic-bezier(.2, 1.8, .4, 1); }
+#score.down { animation: nope .36s; color: var(--bad); }
+@keyframes up { from { transform: scale(1.9); } }
 #lives { display: flex; gap: 5px; }
 #lives svg { width: 23px; fill: var(--bad); }
 #lives .lost { fill: none; stroke: #555a66; stroke-width: 2; }
@@ -122,7 +128,7 @@ form { display: flex; gap: 8px; }
 @keyframes rise { from { transform: translateY(70%); } }
 #r-rank { font-weight: 900; font-stretch: 100%; font-size: min(13.4vw, 76px); line-height: .9; letter-spacing: -.03em; padding: 2px 0 8px; }
 .r-bar { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; margin: 12px 0 14px; }
-.r-bar b { font-weight: 900; font-size: 32px; color: var(--yellow); font-variant-numeric: tabular-nums; }
+.r-bar b { font-weight: 900; font-size: 52px; line-height: 1; color: var(--yellow); font-variant-numeric: tabular-nums; }
 .r-bar span { color: var(--dim); font-size: 15px; }
 .duel { background: var(--cream); color: var(--steel); font-weight: 800; padding: 10px 14px 12px; margin: 0 0 14px; font-size: 18px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 12px; }
@@ -158,9 +164,19 @@ dialog p { margin-bottom: 8px; }
 #app.short .and { font-size: 13px; }
 #app.short .clause:last-child .rule { font-size: 21px; padding: 5px 9px 7px; }
 #app.short .rules, #app.short .clause { gap: 4px 5px; }
-#app.short .aids { display: none; }
+#app.short .aids { margin: -2px 0 -8px; }
+#app.short .aids button { min-height: 34px; font-size: 14px; }
+#app.short #score { font-size: 20px; }
 #app.short .tray { height: 42px; }
 #app.short #bottom { padding: 2px 12px 8px; }
 #app.short .title { font-size: min(16vw, 80px); }
 @media (min-width: 900px) and (min-height: 700px) { .rule { font-size: 17px; } .clause:last-child .rule { font-size: 38px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+#app.tiny #gap { min-height: 66px; }
+#app.tiny .bar { height: 36px; }
+#app.tiny .tray { height: 38px; }
+#app.tiny #answer, #app.tiny #go { height: 48px; min-height: 48px; }
+#app.tiny .rule { padding: 1px 6px 2px; }
+#app.tiny .clause:last-child .rule { font-size: 18px; padding: 3px 8px 4px; }
+#app.tiny #bottom { padding-bottom: 4px; }
+#app.tiny .aids { margin: -2px 0 -3px; }

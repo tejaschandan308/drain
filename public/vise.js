@@ -1,5 +1,7 @@
 import {COUNTRIES, CAPITALS} from './datasets/geo-data.js'
-import {FILMS, ELEMENTS, STATES, ANIMALS} from './datasets/extra-data.js'
+import {STATES, ANIMALS} from './datasets/extra-data.js'
+import {CANDIES, CHAINS, DRIVES_LEFT, FARM, HARD, HARDISH, NBA, NO_EGGS, OVER_40M, TOONS} from './datasets/fun-data.js'
+import {DAILIES} from './dailies.js'
 
 // Normalize for letter-based constraints (diacritics folded, A-Z only).
 export function lettersOnly(str) {
@@ -353,7 +355,13 @@ function makeLexicalRules({allowWords = true} = {}) {
   return rules
 }
 
+// Short form for a trivia rule. A fact of null is a judgement call and always passes.
+const fact = (id, group, label, test, why) => ({id, group, kind: 'thematic', label, test: x => test(x) !== false, failReason: x => `${x.name} ${why(x)}`})
+const over = (year, want) => x => (x.year == null ? null : want === 'after' ? x.year >= year : x.year < year)
+
 const countryRules = [
+  fact('left', 'drive', 'Drives on the left', x => DRIVES_LEFT.has(x.name), () => 'drives on the right'),
+  fact('big', 'pop', 'Over 40 million people', x => OVER_40M.has(x.name), () => 'has fewer than 40 million people'),
   {
     id: 'reg-eu', group: 'region', kind: 'thematic',
     label: 'In Europe', shortLabel: 'EUROPE',
@@ -529,152 +537,6 @@ const capitalRules = [
   ...makeLexicalRules(),
 ]
 
-const filmRules = [
-  {
-    id: 'yr-2000', group: 'era', kind: 'thematic',
-    label: 'Released 2000 or later', shortLabel: '2000+',
-    test: x => x.year >= 2000,
-    failReason: x => `${x.name} came out in ${x.year} (need 2000+)`,
-  },
-  {
-    id: 'yr-1990', group: 'era', kind: 'thematic',
-    label: 'Released 1990 or later', shortLabel: '1990+',
-    test: x => x.year >= 1990,
-    failReason: x => `${x.name} came out in ${x.year} (need 1990+)`,
-  },
-  {
-    id: 'yr-pre2000', group: 'era', kind: 'thematic',
-    label: 'Released before 2000', shortLabel: 'PRE-2000',
-    test: x => x.year < 2000,
-    failReason: x => `${x.name} came out in ${x.year} (need before 2000)`,
-  },
-  {
-    id: 'yr-pre1980', group: 'era', kind: 'thematic',
-    label: 'Released before 1980', shortLabel: 'PRE-1980',
-    test: x => x.year < 1980,
-    failReason: x => `${x.name} came out in ${x.year} (need before 1980)`,
-  },
-  {
-    id: 'yr-90s', group: 'era', kind: 'thematic',
-    label: 'Released in the 1990s', shortLabel: '1990s',
-    test: x => x.year >= 1990 && x.year <= 1999,
-    failReason: x => `${x.name} came out in ${x.year} (need 1990–1999)`,
-  },
-  {
-    id: 'yr-7089', group: 'era', kind: 'thematic',
-    label: 'Released 1970–1989', shortLabel: '1970–1989',
-    test: x => x.year >= 1970 && x.year <= 1989,
-    failReason: x => `${x.name} came out in ${x.year} (need 1970–1989)`,
-  },
-  {
-    id: 'w-1', group: 'words', kind: 'thematic',
-    label: 'Single-word title', shortLabel: '1 WORD',
-    test: x => x.words === 1,
-    failReason: x => `${x.name} has ${x.words} words`,
-  },
-  {
-    id: 'w-2plus', group: 'words', kind: 'thematic',
-    label: '2+ word title', shortLabel: '2+ WORDS',
-    test: x => x.words >= 2,
-    failReason: x => `${x.name} is only 1 word`,
-  },
-  {
-    id: 'w-3plus', group: 'words', kind: 'thematic',
-    label: '3+ word title', shortLabel: '3+ WORDS',
-    test: x => x.words >= 3,
-    failReason: x => `${x.name} has only ${x.words} word${x.words === 1 ? '' : 's'}`,
-  },
-  {
-    id: 'the-yes', group: 'the', kind: 'thematic',
-    label: 'Starts with “The”', shortLabel: 'STARTS "THE"',
-    test: x => x.startsThe,
-    failReason: x => `${x.name} doesn't start with "The"`,
-  },
-  {
-    id: 'the-no', group: 'the', kind: 'thematic',
-    label: 'Does not start with “The”', shortLabel: 'NO "THE"',
-    test: x => !x.startsThe,
-    failReason: x => `${x.name} starts with "The"`,
-  },
-  ...makeLexicalRules({allowWords: false}),
-]
-
-const elementRules = [
-  {
-    id: 'el-metal', group: 'el-group', kind: 'thematic',
-    label: 'Metal', shortLabel: 'METAL',
-    test: x => x.group === 'metal',
-    failReason: x => `${x.name} is a ${x.group}, not a metal`,
-  },
-  {
-    id: 'el-nonmetal', group: 'el-group', kind: 'thematic',
-    label: 'Not a metal', shortLabel: 'NON-METAL',
-    test: x => x.group !== 'metal',
-    failReason: x => `${x.name} is a metal`,
-  },
-  {
-    id: 'el-gas', group: 'state', kind: 'thematic',
-    label: 'Gas at room temp', shortLabel: 'GAS',
-    test: x => x.state === 'gas',
-    failReason: x => `${x.name} is a ${x.state} at room temp`,
-  },
-  {
-    id: 'el-solid', group: 'state', kind: 'thematic',
-    label: 'Solid at room temp', shortLabel: 'SOLID',
-    test: x => x.state === 'solid',
-    failReason: x => `${x.name} is a ${x.state} at room temp`,
-  },
-  {
-    id: 'el-low', group: 'num', kind: 'thematic',
-    label: 'Atomic # 1–36', shortLabel: '#1–36',
-    test: x => x.num <= 36,
-    failReason: x => `${x.name} is atomic #${x.num} (need 1–36)`,
-  },
-  {
-    id: 'el-high', group: 'num', kind: 'thematic',
-    label: 'Atomic # 37 or higher', shortLabel: '#37+',
-    test: x => x.num >= 37,
-    failReason: x => `${x.name} is atomic #${x.num} (need 37+)`,
-  },
-  {
-    id: 'el-ium', group: 'ium', kind: 'thematic',
-    label: 'Ends in “-ium”', shortLabel: 'ENDS -IUM',
-    test: x => x.name.toLowerCase().endsWith('ium'),
-    failReason: x => `${x.name} doesn't end in "-ium"`,
-  },
-  {
-    id: 'el-noium', group: 'ium', kind: 'thematic',
-    label: 'Does not end in “-ium”', shortLabel: 'NO -IUM',
-    test: x => !x.name.toLowerCase().endsWith('ium'),
-    failReason: x => `${x.name} ends in "-ium"`,
-  },
-  {
-    id: 'el-sym1', group: 'symlen', kind: 'thematic',
-    label: 'Single-letter symbol', shortLabel: '1-CHAR SYM',
-    test: x => x.symbol.length === 1,
-    failReason: x => `${x.name}'s symbol (${x.symbol}) has 2 letters`,
-  },
-  {
-    id: 'el-sym2', group: 'symlen', kind: 'thematic',
-    label: '2-letter symbol', shortLabel: '2-CHAR SYM',
-    test: x => x.symbol.length === 2,
-    failReason: x => `${x.name}'s symbol (${x.symbol}) has 1 letter`,
-  },
-  {
-    id: 'el-symdiff', group: 'symmatch', kind: 'thematic',
-    label: 'Symbol initial differs', shortLabel: 'ODD SYMBOL',
-    test: x => x.symbol[0].toUpperCase() !== lettersOnly(x.name)[0],
-    failReason: x => `${x.name}'s symbol (${x.symbol}) starts with "${x.symbol[0]}"`,
-  },
-  {
-    id: 'el-symsame', group: 'symmatch', kind: 'thematic',
-    label: 'Symbol initial matches', shortLabel: 'MATCH SYM',
-    test: x => x.symbol[0].toUpperCase() === lettersOnly(x.name)[0],
-    failReason: x => `${x.name}'s symbol (${x.symbol}) starts with "${x.symbol[0]}"`,
-  },
-  ...makeLexicalRules({allowWords: false}),
-]
-
 const stateRules = [
   {
     id: 'st-west', group: 'region', kind: 'thematic',
@@ -764,6 +626,8 @@ const stateRules = [
 ]
 
 const animalRules = [
+  fact('an-eggs', 'eggs', 'Lays eggs', x => (x.cls === 'mammal' ? x.name === 'Platypus' : x.cls === 'fish' || x.name === 'Salamander' ? (NO_EGGS.has(x.name) ? false : null) : !NO_EGGS.has(x.name)), () => 'gives birth to live young'),
+  fact('an-farm', 'farm', 'You might see it on a farm', x => FARM.has(x.name), () => 'is not a farm animal'),
   {
     id: 'an-mammal', group: 'cls', kind: 'thematic',
     label: 'Mammal', shortLabel: 'MAMMAL',
@@ -839,6 +703,57 @@ const animalRules = [
   ...makeLexicalRules(),
 ]
 
+const FOODS = {burger: 'burgers', chicken: 'chicken', mexican: 'Mexican food', pizza: 'pizza', sandwich: 'sandwiches', sweet: 'sweet treats or coffee', asian: 'Chinese food', seafood: 'seafood', 'hot dog': 'hot dogs'}
+const known = x => `is known for ${FOODS[x.food]}`
+const toonRules = [
+  fact('pixar', 'studio', 'Made by Pixar', x => x.pixar, () => 'is Disney Animation, not Pixar'),
+  fact('notpixar', 'studio', 'Not a Pixar film', x => !x.pixar, () => 'is a Pixar film'),
+  fact('pre1990', 'year', 'Released before 1990', over(1990, 'before'), x => `came out in ${x.year}`),
+  fact('pre2000', 'year', 'Released before 2000', over(2000, 'before'), x => `came out in ${x.year}`),
+  fact('post2000', 'year', 'Released in 2000 or later', over(2000, 'after'), x => `came out in ${x.year}`),
+  fact('post2010', 'year', 'Released in 2010 or later', over(2010, 'after'), x => `came out in ${x.year}`),
+  fact('sequel', 'sequel', 'Is a sequel', x => x.sequel, () => 'is not a sequel'),
+  fact('original', 'sequel', 'Not a sequel', x => (x.sequel == null ? null : !x.sequel), () => 'is a sequel'),
+  fact('animal', 'star', 'An animal is the star', x => x.animal, () => 'does not star an animal'),
+  fact('named', 'named', "A character's name is in the title", x => x.named, () => "has no character's name in it"),
+  ...makeLexicalRules(),
+]
+const chainRules = [
+  fact('burger', 'food', 'Known for burgers', x => x.food === 'burger', known),
+  fact('noburger', 'food', 'Not a burger place', x => x.food !== 'burger', known),
+  fact('chicken', 'food', 'Known for chicken', x => x.food === 'chicken', known),
+  fact('sweet', 'food', 'Known for sweet treats or coffee', x => x.food === 'sweet', known),
+  fact('pre1970', 'year', 'Started before 1970', over(1970, 'before'), x => `started in ${x.year}`),
+  fact('pre1990', 'year', 'Started before 1990', over(1990, 'before'), x => `started in ${x.year}`),
+  fact('post1970', 'year', 'Started in 1970 or later', over(1970, 'after'), x => `started in ${x.year}`),
+  fact('cali', 'cali', 'Started in California', x => x.cali, () => 'did not start in California'),
+  fact('person', 'person', "Has a person's name in it", x => x.person, () => "has no person's name in it"),
+  ...makeLexicalRules(),
+]
+const candyRules = [
+  fact('choc', 'choc', 'Has chocolate in it', x => x.choc, () => 'has no chocolate'),
+  fact('nochoc', 'choc', 'Not a chocolate candy', x => (x.choc == null ? null : !x.choc), () => 'has chocolate in it'),
+  fact('nuts', 'nuts', 'Has nuts or peanut butter in it', x => x.nuts, () => 'is not made with nuts'),
+  fact('caramel', 'caramel', 'Has caramel in it', x => x.caramel, () => 'has no caramel'),
+  fact('fruity', 'fruity', 'Fruity or sour', x => x.fruity, () => 'is not a fruity candy'),
+  fact('hard', 'hard', 'A hard candy', x => (HARDISH.has(x.name) ? null : HARD.has(x.name)), () => 'is not a hard candy'),
+  fact('bar', 'shape', 'Comes as a bar', x => x.bar, () => 'does not come as a bar'),
+  fact('nobar', 'shape', 'Not a bar', x => (x.bar == null ? null : !x.bar), () => 'comes as a bar'),
+  fact('hershey', 'maker', 'Sold by Hershey in the US', x => x.hershey, () => 'is not a Hershey candy'),
+  ...makeLexicalRules(),
+]
+const nbaRules = [
+  fact('east', 'conf', 'Eastern Conference', x => x.east, () => 'play in the West'),
+  fact('west', 'conf', 'Western Conference', x => !x.east, () => 'play in the East'),
+  fact('coast', 'coast', 'Home state touches the sea', x => x.coast, x => `play in ${x.state}, which has no sea coast`),
+  fact('nocoast', 'coast', 'Home state has no sea coast', x => (x.coast == null ? null : !x.coast), x => `play in ${x.state}, which has a sea coast`),
+  fact('animal', 'animal', 'Named after an animal', x => x.animal, () => 'are not named after an animal'),
+  fact('noanimal', 'animal', 'Not named after an animal', x => (x.animal == null ? null : !x.animal), () => 'are named after an animal'),
+  fact('old', 'age', 'Started before 1980', x => (x.late == null ? null : !x.late), () => 'started in 1980 or later'),
+  fact('sun', 'state', 'From California, Texas or Florida', x => ['California', 'Texas', 'Florida'].includes(x.state), x => `are from ${x.state}`),
+  ...makeLexicalRules({allowWords: false}),
+]
+
 export const CATEGORIES = [
   {
     id: 'countries',
@@ -856,49 +771,64 @@ export const CATEGORIES = [
     jaw5Min: 6,
   },
   {
-    id: 'capitals',
-    title: 'World Capitals',
-    short: 'Capitals',
-    plural: 'capitals',
-    baseLabel: 'Name a world capital',
-    baseShort: 'CAPITAL',
-    scope: 'National capitals and permanent seats of government.',
-    placeholder: 'Search capitals…',
-    items: CAPITALS,
-    rules: capitalRules,
+    id: 'animals',
+    title: 'Animals',
+    short: 'Animals',
+    plural: 'animals',
+    baseLabel: 'Name an animal',
+    baseShort: 'ANIMAL',
+    scope: '168 well-known mammals, birds, reptiles, amphibians, fish & invertebrates.',
+    placeholder: 'Search animals…',
+    items: ANIMALS,
+    rules: animalRules,
     finalMin: 3,
     finalMax: 9,
     jaw5Min: 6,
   },
   {
-    id: 'films',
-    title: 'Best Picture',
-    short: 'Best Picture',
-    plural: 'movies',
-    baseLabel: 'Name a Best Picture winner',
-    baseShort: 'BEST PICTURE',
-    scope: 'Academy Award Best Picture winners, 1927–2025 theatrical releases.',
-    placeholder: 'Search movies…',
-    items: FILMS,
-    rules: filmRules,
+    id: 'candy',
+    title: 'Candy',
+    short: 'Candy',
+    plural: 'candies',
+    baseLabel: 'Name a candy',
+    baseShort: 'CANDY',
+    scope: 'Candy you can buy in the US.',
+    placeholder: 'Search candy…',
+    items: CANDIES,
+    rules: candyRules,
     finalMin: 3,
     finalMax: 9,
-    jaw5Min: 6,
+    jaw5Min: 5,
   },
   {
-    id: 'elements',
-    title: 'Periodic Elements',
-    short: 'Elements',
-    plural: 'elements',
-    baseLabel: 'Name a chemical element',
-    baseShort: 'ELEMENT',
-    scope: 'All 118 elements on the Periodic Table. US/UK spellings accepted.',
-    placeholder: 'Search elements…',
-    items: ELEMENTS,
-    rules: elementRules,
+    id: 'food',
+    title: 'Fast Food',
+    short: 'Fast Food',
+    plural: 'chains',
+    baseLabel: 'Name a fast food chain',
+    baseShort: 'FAST FOOD',
+    scope: 'Fast food and casual chains with US stores.',
+    placeholder: 'Search chains…',
+    items: CHAINS,
+    rules: chainRules,
     finalMin: 3,
     finalMax: 9,
-    jaw5Min: 6,
+    jaw5Min: 5,
+  },
+  {
+    id: 'toons',
+    title: 'Disney and Pixar',
+    short: 'Disney and Pixar',
+    plural: 'films',
+    baseLabel: 'Name a Disney or Pixar film',
+    baseShort: 'DISNEY AND PIXAR',
+    scope: 'Animated features from Walt Disney Animation Studios and Pixar.',
+    placeholder: 'Search films…',
+    items: TOONS,
+    rules: toonRules,
+    finalMin: 3,
+    finalMax: 9,
+    jaw5Min: 5,
   },
   {
     id: 'states',
@@ -916,16 +846,31 @@ export const CATEGORIES = [
     jaw5Min: 4,
   },
   {
-    id: 'animals',
-    title: 'Animals',
-    short: 'Animals',
-    plural: 'animals',
-    baseLabel: 'Name an animal',
-    baseShort: 'ANIMAL',
-    scope: '168 well-known mammals, birds, reptiles, amphibians, fish & invertebrates.',
-    placeholder: 'Search animals…',
-    items: ANIMALS,
-    rules: animalRules,
+    id: 'nba',
+    title: 'NBA Teams',
+    short: 'NBA Teams',
+    plural: 'teams',
+    baseLabel: 'Name an NBA team',
+    baseShort: 'NBA TEAMS',
+    scope: 'All 30 NBA teams.',
+    placeholder: 'Search teams…',
+    items: NBA,
+    rules: nbaRules,
+    finalMin: 2,
+    finalMax: 6,
+    jaw5Min: 3,
+  },
+  {
+    id: 'capitals',
+    title: 'World Capitals',
+    short: 'Capitals',
+    plural: 'capitals',
+    baseLabel: 'Name a world capital',
+    baseShort: 'CAPITAL',
+    scope: 'National capitals and permanent seats of government.',
+    placeholder: 'Search capitals…',
+    items: CAPITALS,
+    rules: capitalRules,
     finalMin: 3,
     finalMax: 9,
     jaw5Min: 6,
@@ -965,16 +910,17 @@ function shuffled(list, rng) {
   return arr
 }
 
-// Share of the pool a rule may keep, per round. The opener is deliberately loose:
-// a tight band there left some categories with one or two possible openers.
+// Share of the pool a rule may keep, per round. The first two rules are gentle
+// so nearly everyone gets going. The squeeze comes at the end.
 const RATIO_BOUNDS = [
   null,
   null,
-  [0.18, 0.86],
-  [0.22, 0.8],
-  [0.22, 0.75],
+  [0.42, 0.9],
+  [0.36, 0.88],
+  [0.24, 0.8],
   [0.22, 0.75],
 ]
+const EASY = ['no-S', 'no-R', 'no-O', 'start-am', 'start-nz']
 
 function conflictsRule(rule, chosen) {
   for (const r of chosen) {
@@ -1016,7 +962,7 @@ function openersFor(cat, seedStr) {
   if (!day) return null
   const usable = cat.rules.filter(r => {
     const share = cat.items.filter(r.test).length / cat.items.length
-    return share >= lo && share <= hi
+    return share >= lo && share <= hi && (r.kind === 'thematic' || EASY.includes(r.id))
   })
   const turn = Math.floor((day[1] - 1) / CATEGORIES.length)
   const cycle = Math.floor(turn / usable.length)
@@ -1039,12 +985,25 @@ export function createVise(categoryIdx, seed) {
     failReason: () => '',
   }
 
+  const picked = DAILIES[seedStr.match(/^D(\d+)$/)?.[1] - 1]
+  if (picked?.category === cat.id) {
+    let pool = cat.items
+    const jaws = [{number: 1, rule: baseRule, poolCount: pool.length, survivors: pool}]
+    for (const id of picked.rules) {
+      const rule = cat.rules.find(r => r.id === id)
+      if (!rule) throw new Error(`Daily ${seedStr}: no rule "${id}" in ${cat.id}`)
+      pool = pool.filter(rule.test)
+      jaws.push({number: jaws.length + 1, rule, poolCount: pool.length, survivors: pool})
+    }
+    return {categoryIdx, category: cat, seed: seedStr, jaws}
+  }
+
   const openers = openersFor(cat, seedStr)
 
   for (let attempt = 0; attempt < 280; attempt++) {
     const rng = mulberry32(hashSeed(`${cat.id}:${seedStr}:${attempt}`))
-    const minThematic = 2
-    const maxLexical = 3
+    const minThematic = attempt < 140 ? 3 : 2
+    const maxLexical = attempt < 140 ? 2 : 3
     const relaxation = attempt > 170 ? 1 : 0
 
     function search(jawNum, pool, chosen, thematicCount, lexicalCount) {
@@ -1073,6 +1032,8 @@ export function createVise(categoryIdx, seed) {
         if (conflictsRule(r, chosen)) return false
         const nextLex = lexicalCount + (r.kind === 'lexical' ? 1 : 0)
         if (nextLex > maxLexical) return false
+        // Open on things people know, not on spelling.
+        if (jawNum <= 3 && r.kind === 'lexical' && !EASY.includes(r.id)) return false
         const next = pool.filter(r.test)
         const ratio = next.length / pool.length
         return next.length < pool.length && next.length >= minCount && ratio >= lo && ratio <= hi
@@ -1131,7 +1092,8 @@ export function randomSeed() {
 
 export function dailyMeta(now = Date.now()) {
   const dayNum = Math.max(1, Math.floor(now / 86400000) - 20807) // Day #1 = 2026-12-21 UTC
-  const categoryIdx = (dayNum - 1) % CATEGORIES.length
+  const picked = DAILIES[dayNum - 1]
+  const categoryIdx = picked ? CATEGORIES.findIndex(c => c.id === picked.category) : (dayNum - 1) % CATEGORIES.length
   const nextUtc = (Math.floor(now / 86400000) + 1) * 86400000
   return {dayNum, categoryIdx, seed: 'D' + dayNum, nextUtc}
 }
@@ -1181,44 +1143,29 @@ export function sanitizeHandle(raw) {
   return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)
 }
 
+// 4-category-seed-score-gems-rank-rounds reached-name
 export function encodeDuel(run, offline = false) {
   const handle = sanitizeHandle(run.handle)
-  const payload = [
-    3,
-    run.categoryIdx,
-    run.seed,
-    run.cleared,
-    run.livesLeft ?? 0,
-    run.hintsUsed ?? 0,
-    run.pressure ?? 0,
-    ...(handle ? [handle] : []),
-  ].join('-')
-  return offline ? `VISE-${payload}` : `#duel=${payload}`
+  const code = [4, run.categoryIdx, run.seed, run.score, run.gems, run.rank, run.reached, ...(handle ? [handle] : [])].join('-')
+  return offline ? `VISE-${code}` : `#duel=${code}`
 }
 
 export function decodeDuel(str) {
-  const s = String(str || '').trim()
-  const m = s.match(/^(?:#duel=|VISE-)3-([0-5])-([A-Z0-9]{2,10})-([0-6])-([0-3])-([0-1])-(\d{1,5})(?:-([A-Z0-9]{1,10}))?$/i)
+  const m = String(str || '').trim().match(/^(?:#duel=|VISE-)4-([0-7])-([A-Z0-9]{2,10})-(100|\d{1,2})-([0-6])-([0-8])-([0-6])(?:-([A-Z0-9]{1,10}))?$/i)
   if (!m) return null
-  return {
-    categoryIdx: +m[1],
-    seed: m[2].toUpperCase(),
-    cleared: +m[3],
-    livesLeft: +m[4],
-    hintsUsed: +m[5],
-    pressure: +m[6],
-    handle: sanitizeHandle(m[7] || ''),
-  }
+  return {categoryIdx: +m[1], seed: m[2].toUpperCase(), score: +m[3], gems: +m[4], rank: +m[5], reached: +m[6], handle: sanitizeHandle(m[7] || '')}
 }
 
-const HEAT = ['🟦', '🟪', '🟥', '🟧', '🟨', '💎']
+const HEAT = ['🟦', '🟪', '🟥', '🟧', '🟨', '⬜']
 export function shareText(run, url) {
-  const row = HEAT.map((h, i) => (i < run.cleared ? h : i === run.cleared ? '💥' : '⬛')).join('')
-  const rare = run.tiers.filter(t => t === 2).length
+  const row = HEAT.map((h, i) => {
+    const round = run.rounds[i]
+    return round ? (round.answer ? h : '⏩') : i === run.rounds.length ? '💥' : '⬛'
+  }).join('')
   return [
-    `THE VISE ${run.daily ? '#' + run.daily : 'practice'} · ${run.categoryTitle}`,
-    `${row} ${run.rankName.toUpperCase()}`,
-    `${run.pressure.toLocaleString('en-US')} bar${rare ? ` · ${rare} rare` : ''}${run.hintsUsed ? ' · 1 hint' : ''}`,
+    `THE VISE ${run.daily ? '#' + run.daily : 'practice'}: ${run.categoryTitle}`,
+    `${row} ${run.rankName}`,
+    `${run.score}/100${run.gems ? ` with ${run.gems} 💎` : ''}`,
     url,
   ].join('\n')
 }

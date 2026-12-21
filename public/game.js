@@ -2,7 +2,7 @@ import {
   CATEGORIES, createAutocomplete, createMatcher, createVise, dailyMeta, decodeDuel, encodeDuel,
   evaluateGuess, getHint, hasLengthRule, lettersOnly, randomSeed, sanitizeHandle, shareText,
 } from './vise.js'
-import {barFor, LIFE_BAR, MARKS, maxPressure, rankOf, RANKS, TIERS, tierOf} from './rarity.js'
+import {LINES, PENALTY, POINTS, rankOf, RANKS, tierOf} from './rarity.js'
 import * as audio from './audio.js'
 import {createStage, HEAT} from './stage.js'
 import {drawCard} from './card.js'
@@ -13,7 +13,8 @@ const el = (tag, props = {}, ...kids) => {
   node.append(...kids)
   return node
 }
-const bars = n => n.toLocaleString('en-US')
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+const scored = (score, gems) => `${score}${gems ? ` with ${gems} 💎` : ''}`
 const offline = !/^https?:$/.test(location.protocol)
 const coarse = () => matchMedia('(pointer: coarse)').matches
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -52,6 +53,7 @@ function layout(snap = false) {
   document.documentElement.style.setProperty('--vh', h + 'px')
   document.documentElement.style.setProperty('--vtop', Math.round(v ? v.offsetTop : 0) + 'px')
   app.classList.toggle('short', h < 560)
+  app.classList.toggle('tiny', h < 440)
   app.style.setProperty('--gap', $('gap').clientHeight + 'px')
   stage.measure(snap)
   if (scrollY) scrollTo(0, 0)
@@ -117,10 +119,10 @@ function openIntro(next) {
   $('start').textContent = duel ? 'Beat that' : 'Start squeezing'
   if (duel) {
     const who = duel.handle || 'Someone'
-    const rank = duel.cleared < 6 ? RANKS[duel.cleared].name.toLowerCase() : 'diamond'
-    $('pitch').textContent = duel.cleared < 6
-      ? `${who} got crushed into ${rank} at ${bars(duel.pressure)} bar. Surely you can do better.`
-      : `${who} made a diamond at ${bars(duel.pressure)} bar. Think you're harder than that?`
+    const rank = RANKS[duel.rank].name.toLowerCase()
+    $('pitch').textContent = duel.rank < 6
+      ? `${who} got crushed into ${rank} with ${scored(duel.score, duel.gems)}. Surely you can do better.`
+      : `${who} made a ${rank} with ${scored(duel.score, duel.gems)}. Think you're harder than that?`
   } else $('pitch').textContent = 'Every answer adds a rule. Every rule tightens the vise. Survive six and he turns into a diamond.'
   const streak = read('stats', {}).currentStreak
   $('intro-foot').textContent = `${next.daily ? `Daily #${next.daily}` : 'Practice'}: ${cat.title}${next.daily && streak ? `. Streak ${streak}` : ''}`
@@ -138,8 +140,8 @@ function begin({categoryIdx, seed, daily: day = null, duel = null}) {
   const vise = createVise(categoryIdx, seed)
   const items = vise.category.items
   game = {
-    vise, day, duel, idx: 0, lives: 3, hints: 0, pressure: 0, used: new Map(), rounds: [],
-    match: createMatcher(items), suggest: createAutocomplete(items), best: maxPressure(vise),
+    vise, day, duel, idx: 0, lives: 3, hints: 0, score: 0, used: new Map(), rounds: [],
+    match: createMatcher(items), suggest: createAutocomplete(items),
   }
   phase = 'live'
   stage.reset()
@@ -149,16 +151,18 @@ function begin({categoryIdx, seed, daily: day = null, duel = null}) {
   $('num').textContent = items.length
   $('count-label').textContent = fitLabel(0)
   $('hint').disabled = false
-  $('hint').textContent = 'Hint'
+  $('hint').textContent = `Hint, −${PENALTY}`
   hideShout()
   closeSuggestions()
   paintRules()
   paintRail()
   paintLives()
+  paintScore()
+  calmSkip()
   paintLength()
   show('play')
   stage.fill(items.length)
-  say(`Any ${vise.category.id === 'films' ? 'Best Picture winner' : vise.category.baseLabel.replace(/^Name an? /, '')} works. For now.`)
+  say(`Any ${vise.category.baseLabel.replace(/^Name an? /, '')} works. For now.`)
   $('answer').focus({preventScroll: true}) // same tap, so phones open the keyboard
   audio.slam(0)
   audio.pressure(1)
@@ -173,9 +177,9 @@ function paintRail() {
   const {idx, rounds, duel} = game
   $('rail').setAttribute('aria-label', `Round ${Math.min(6, idx + 1)} of 6`)
   $('rail').replaceChildren(...RAIL.map((color, i) => {
-    const pip = el('i', {className: rounds[i] ? 'done' : i === idx ? (phase === 'over' ? 'fail' : 'now') : ''})
+    const pip = el('i', {className: rounds[i] ? (rounds[i].answer ? 'done' : 'skipped') : i === idx ? (phase === 'over' ? 'fail' : 'now') : ''})
     pip.style.setProperty('--c', color)
-    if (duel && i === Math.min(5, duel.cleared)) pip.dataset.rival = duel.handle || 'Rival'
+    if (duel && i === Math.min(5, duel.reached)) pip.dataset.rival = duel.handle || 'Rival'
     return pip
   }))
 }
@@ -184,6 +188,21 @@ function paintLives() {
   $('lives').setAttribute('aria-label', `${game.lives} of 3 lives left`)
   $('lives').innerHTML = [0, 1, 2].map(i =>
     `<svg viewBox="0 0 24 22" class="${i < game.lives ? '' : 'lost'}"><path d="M12 20 2 10V5l4-3h3l3 3 3-3h3l4 3v5z"/></svg>`).join('')
+}
+
+function addScore(points) {
+  const before = game.score
+  game.score = Math.max(0, Math.min(100, before + points))
+  paintScore()
+  if (game.score === before) return
+  const box = $('score')
+  box.classList.remove('up', 'down')
+  void box.offsetWidth
+  box.classList.add(points > 0 ? 'up' : 'down')
+}
+function paintScore() {
+  $('score').textContent = game.score
+  $('score').setAttribute('aria-label', `Score ${game.score}`)
 }
 
 // Reads as one sentence: every rule joined by "and", newest one biggest.
@@ -197,8 +216,7 @@ function paintRules() {
     const clause = el('div', {className: 'clause'}, ...(i ? [el('span', {className: 'and', textContent: 'and'})] : []), rule)
     return clause
   }))
-  const base = game.vise.category.baseLabel
-  $('answer').placeholder = n < 1 ? base : n === 1 ? 'Must fit the rule' : n === 2 ? 'Must fit both rules' : `Must fit all ${n} rules`
+  $('answer').placeholder = n < 1 ? 'Name one' : n === 1 ? 'Must fit the rule' : n === 2 ? 'Must fit both rules' : `Must fit all ${n} rules`
 }
 const fitLabel = n => (n < 1 ? 'answers fit' : n === 1 ? 'fit the rule' : n === 2 ? 'fit both rules' : `fit all ${n} rules`)
 
@@ -208,20 +226,14 @@ function paintLength() {
   if (on) $('len').textContent = lettersOnly($('answer').value).length
 }
 
-function shout(item, tier, gain) {
+function shout(name, tag, line, kind = '') {
   const box = $('shout')
-  const longest = Math.max(...item.name.split(/\s+/).map(w => w.length), item.name.length * 0.5)
+  const longest = Math.max(...name.split(/\s+/).map(w => w.length), name.length * 0.5)
   box.style.setProperty('--fit', `${Math.min(17, 142 / longest)}vw`)
-  const lines = TIERS[tier].lines
-  box.replaceChildren(
-    el('b', {textContent: item.name}),
-    el('span', {className: 't' + tier, textContent: `${TIERS[tier].label} +${bars(gain)} bar`}),
-    el('em', {textContent: passedMark(game.pressure - gain, game.pressure) || lines[(item.name.length + game.idx) % lines.length]}),
-  )
+  box.replaceChildren(el('b', {textContent: name}), el('span', {className: kind, textContent: tag}), el('em', {textContent: line}))
   box.classList.add('on')
   $('gap').classList.add('shouting')
 }
-const passedMark = (from, to) => MARKS.findLast(([at]) => from < at && to >= at)?.[1]
 function hideShout() {
   $('shout').classList.remove('on')
   $('gap').classList.remove('shouting')
@@ -251,7 +263,8 @@ async function tighten() {
       $('count').classList.remove('hit')
       void $('count').offsetWidth
       $('count').classList.add('hit')
-      say(`${before - now === 1 ? 'Just one' : `${before - now} ${vise.category.plural}`} crushed. ${now} left.`)
+      say(`${before - now === 1 ? 'Just one' : `${before - now} ${vise.category.plural}`} crushed. This round is worth ${POINTS[idx]}.`)
+      calmSkip()
       phase = 'live' // playable from the impact, not from the end of the wobble
       paintLength()
       if ($('answer').value) suggest()
@@ -266,7 +279,7 @@ $('form').onsubmit = async e => {
   const raw = input.value.trim()
   if (phase !== 'live' || !raw) return
   closeSuggestions()
-  calmQuit()
+  calmSkip()
   const run = game
   const {vise, idx} = game
   const res = evaluateGuess(raw, vise, idx, game.match, game.used)
@@ -285,6 +298,8 @@ $('form').onsubmit = async e => {
 
   if (res.status === 'violated') {
     game.lives--
+    addScore(-PENALTY)
+    calmSkip()
     for (const p of plates) p.classList.add(res.failedRules.some(f => f.index === +p.dataset.i) ? 'fail' : 'pass')
     setTimeout(() => plates.forEach(p => p.classList.remove('pass', 'fail')), 2600)
     paintLives()
@@ -298,9 +313,8 @@ $('form').onsubmit = async e => {
 
   phase = 'busy'
   const tier = tierOf(vise.category.id, res.item)
-  const gain = barFor(idx + 1, tier)
+  const gain = POINTS[idx]
   game.used.set(res.item.name, idx + 1)
-  game.pressure += gain
   game.rounds.push({answer: res.item.name, tier, gain})
   paintRail()
   say('')
@@ -311,18 +325,23 @@ $('form').onsubmit = async e => {
     await pause(105)
     if (game !== run) return
   }
-  shout(res.item, tier, gain)
+  addScore(gain)
+  const lines = LINES[tier]
+  shout(res.item.name, tier === 2 ? `+${gain} and a rare 💎` : `+${gain} points`, lines[(res.item.name.length + idx) % lines.length], 't' + tier)
   stage.cheer(tier)
   audio.tier(tier)
   await pause(tier === 2 ? 1250 : 1000)
-  if (game !== run) return
-  if (idx < 5) return tighten()
+  if (game === run) onward()
+}
 
-  // Last rule held: the vise gives before he does.
+// Next round, or the grand finale after the sixth.
+async function onward() {
+  if (game.idx < 5) return tighten()
+  const run = game
   phase = 'over'
   hideShout()
   $('count').style.visibility = 'hidden'
-  input.blur()
+  $('answer').blur()
   audio.pressure(0)
   audio.strain()
   await stage.hold(() => {
@@ -330,6 +349,33 @@ $('form').onsubmit = async e => {
     navigator.vibrate?.([60, 30, 200])
   })
   if (game === run) finish()
+}
+
+// Skip: a life, no points, and one answer you could have had. It picks one the
+// next rule will crush where it can, so it never hands over a later round.
+async function skip() {
+  const run = game
+  const {vise, idx} = game
+  const next = vise.jaws[idx + 1]?.survivors || []
+  const open = vise.jaws[idx].survivors.filter(s => !game.used.has(s.name))
+  const famous = [...open].sort((a, b) => tierOf(vise.category.id, a) - tierOf(vise.category.id, b))
+  const missed = famous.find(s => !next.includes(s)) || famous[0]
+  game.lives--
+  phase = 'busy'
+  closeSuggestions()
+  $('answer').value = ''
+  paintLength()
+  paintLives()
+  game.used.set(missed.name, idx + 1)
+  game.rounds.push({answer: null, missed: missed.name})
+  paintRail()
+  say('')
+  shout(missed.name, 'Skipped, 0 points', 'That would have worked.')
+  stage.hurt(3 - game.lives)
+  audio.crack()
+  navigator.vibrate?.([40, 40, 80])
+  await pause(1500)
+  if (game === run) onward()
 }
 
 async function lose(why) {
@@ -353,28 +399,32 @@ $('hint').onclick = () => {
   const h = getHint(game.vise, game.idx, game.used)
   if (!h) return
   game.hints = 1
+  addScore(-PENALTY)
   $('hint').disabled = true
   $('hint').textContent = `Starts with ${h.firstLetter}, ${h.letterCount} letters`
   audio.autocorrect()
   $('answer').focus({preventScroll: true})
 }
 
-let quitTimer
-function calmQuit() {
-  clearTimeout(quitTimer)
-  $('quit').className = ''
-  $('quit').textContent = 'Give up'
+// On the last life there is nothing left to pay with, so Skip becomes Give up.
+let skipTimer
+function calmSkip() {
+  clearTimeout(skipTimer)
+  $('skip').className = ''
+  $('skip').textContent = game?.lives > 1 ? 'Skip, −1 life' : 'Give up'
 }
-$('quit').onclick = () => {
+$('skip').onclick = () => {
   if (phase !== 'live') return
-  if (!$('quit').className) {
-    $('quit').className = 'sure'
-    $('quit').textContent = 'Really? He has a family'
-    quitTimer = setTimeout(calmQuit, 3200)
+  const last = game.lives < 2
+  if (!$('skip').className) {
+    $('skip').className = 'sure'
+    $('skip').textContent = last ? 'Really? He has a family' : 'Sure? Tap again'
+    skipTimer = setTimeout(calmSkip, 3200)
     return
   }
-  calmQuit()
-  lose('gave up')
+  calmSkip()
+  if (last) lose('gave up')
+  else skip()
 }
 
 // Suggestions cover the whole category, never just the answers that fit.
@@ -440,27 +490,27 @@ $('answer').onkeydown = e => {
 // Results ------------------------------------------------------------------
 
 function finish() {
-  const {vise, rounds, lives, hints, day, duel, best, idx} = game
-  const cleared = rounds.length
-  const pressure = game.pressure + (cleared === 6 ? lives * LIFE_BAR : 0)
-  const rank = rankOf({cleared, livesLeft: lives, hintsUsed: hints, pressure, best})
+  const {vise, rounds, lives, hints, day, duel, idx, score} = game
+  const reached = rounds.length
+  const answered = rounds.filter(r => r.answer).length
+  const rank = rankOf({answered, reached, score})
   const used = new Set(rounds.map(r => r.answer))
   const run = {
-    v: 1, categoryIdx: vise.categoryIdx, categoryTitle: vise.category.title, seed: vise.seed, daily: day,
-    cleared, livesLeft: lives, hintsUsed: hints, pressure, best, rank, rankName: RANKS[rank].name, roast: RANKS[rank].roast,
-    tiers: rounds.map(r => r.tier), why: game.why || null,
+    v: 2, categoryIdx: vise.categoryIdx, categoryTitle: vise.category.title, seed: vise.seed, daily: day,
+    reached, answered, livesLeft: lives, hintsUsed: hints, score, gems: rounds.filter(r => r.tier === 2).length,
+    rank, rankName: RANKS[rank].name, roast: RANKS[rank].roast, rounds, why: game.why || null,
     log: vise.jaws.map((j, i) => ({rule: i ? j.rule.label : j.rule.label.replace(/^Name an?/, 'Any'), fit: j.poolCount, ...rounds[i]})),
-    saved: cleared < 6 ? vise.jaws[idx].survivors.filter(s => !used.has(s.name)).sort((a, b) => tierOf(vise.category.id, a) - tierOf(vise.category.id, b)).slice(0, 4).map(s => s.name) : [],
+    saved: reached < 6 ? vise.jaws[idx].survivors.filter(s => !used.has(s.name)).sort((a, b) => tierOf(vise.category.id, a) - tierOf(vise.category.id, b)).slice(0, 4).map(s => s.name) : [],
   }
   const s = {played: 0, cleared: 0, currentStreak: 0, bestStreak: 0, lastDailyDay: 0, ...read('stats', {})}
   s.played++
-  if (cleared === 6) s.cleared++
-  s.bestBar = Math.max(s.bestBar || 0, pressure)
+  if (rank >= 7) s.cleared++
+  s.bestScore = Math.max(s.bestScore || 0, score)
   if (day) {
     if (s.lastDailyDay !== day) s.currentStreak = s.lastDailyDay === day - 1 ? s.currentStreak + 1 : 1
     s.lastDailyDay = day
     s.bestStreak = Math.max(s.bestStreak, s.currentStreak)
-    save('press:' + day, run)
+    save('day:' + day, run)
   }
   save('stats', s)
   results(run, duel, true)
@@ -470,45 +520,49 @@ function results(run, duel = null, fresh = false) {
   phase = 'over'
   shownRun = run
   $('count').style.visibility = ''
-  game ||= {idx: run.cleared, rounds: run.log.filter(r => r.answer), duel}
+  game ||= {idx: run.reached, rounds: run.rounds, duel}
   paintRail()
   $('r-meta').textContent = `${run.daily ? `Daily #${run.daily}` : 'Practice'}: ${run.categoryTitle}`
   $('r-rank').textContent = run.rankName
   $('r-roast').textContent = run.why === 'gave up' ? 'You gave up on him. He saw.' : run.roast
-  $('r-of').textContent = `bar, of ${bars(run.best)} possible`
-  countUp(run.pressure, fresh)
+  $('r-of').textContent = `out of 100${run.gems ? `, with ${plural(run.gems, 'rare answer')} ${'💎'.repeat(run.gems)}` : ''}`
+  countUp(run.score, fresh)
 
   $('r-duel').hidden = !duel
   if (duel) {
     const who = duel.handle || 'Your rival'
-    const d = run.pressure - duel.pressure
-    $('r-duel').textContent = d > 0 ? `You out-squeezed ${who} by ${bars(d)} bar. Tell them.` : d ? `${who} is ${bars(-d)} bar harder than you.` : `Dead level with ${who}. Awkward.`
+    const d = run.score - duel.score
+    const g = run.gems - duel.gems
+    $('r-duel').textContent = d > 0 ? `You beat ${who} by ${plural(d, 'point')}. Tell them.`
+      : d ? `${who} is ${plural(-d, 'point')} harder than you.`
+      : g > 0 ? `Same score as ${who}, but your answers were rarer.`
+      : g ? `Same score, but ${who} had rarer answers.` : `Dead level with ${who}. Awkward.`
   }
   $('log').replaceChildren(...run.log.map((r, i) => {
     const row = el('li', {},
       el('i'),
-      el('span', {}, el('b', {textContent: r.answer || (i === run.cleared ? (run.why === 'gave up' ? 'Gave up' : 'Crushed here') : 'Never got here')}), el('small', {textContent: `${r.rule}, ${r.fit} fit`})),
-      el('span', {className: r.tier === 2 ? 'rare' : '', textContent: r.answer ? `${TIERS[r.tier].label} +${bars(r.gain)}` : ''}))
-    row.style.setProperty('--c', i < run.cleared ? RAIL[i] : '#262a32')
+      el('span', {}, el('b', {textContent: r.answer || (r.missed ? `Skipped. ${r.missed} fit` : i === run.reached ? (run.why === 'gave up' ? 'Gave up' : 'Crushed here') : 'Never got here')}), el('small', {textContent: `${r.rule}, ${r.fit} fit`})),
+      el('span', {className: r.tier === 2 ? 'rare' : '', textContent: r.answer ? `+${r.gain}${r.tier === 2 ? ' 💎' : ''}` : r.missed ? '0' : ''}))
+    row.style.setProperty('--c', r.answer ? RAIL[i] : '#262a32')
     return row
   }))
   $('saved').hidden = !run.saved.length
   $('saved').textContent = `Would have saved him: ${run.saved.join(', ')}`
   $('handle').value = read('handle', '')
   const streak = read('stats', {}).currentStreak || 0
-  $('r-foot').textContent = `Next daily in ${untilNext()}.${streak > 1 ? ` Streak ${streak}.` : ''} Rarity is our call, not player data.`
+  $('r-foot').textContent = `Next daily in ${untilNext()}.${streak > 1 ? ` Streak ${streak}.` : ''} We pick what counts as rare.`
   $('notice').textContent = ''
   show('results')
   $('results').scrollTop = 0
-  if (!fresh) stage.finish(run.cleared === 6)
+  if (!fresh) stage.finish(run.reached === 6)
 }
 
 function countUp(n, animate) {
-  if (!animate || reduced.matches) return ($('r-num').textContent = bars(n))
+  if (!animate || reduced.matches) return ($('r-num').textContent = n)
   const t0 = performance.now()
   const step = now => {
     const p = Math.max(0, Math.min(1, (now - t0) / 900))
-    $('r-num').textContent = bars(Math.round((n * (1 - (1 - p) ** 3)) / 100) * 100)
+    $('r-num').textContent = Math.round(n * (1 - (1 - p) ** 3))
     if (p < 1) requestAnimationFrame(step)
   }
   step(t0)
@@ -566,7 +620,7 @@ function clearHash() {
 }
 function openDaily() {
   daily = dailyMeta()
-  const done = read('press:' + daily.dayNum, null)
+  const done = read('day:' + daily.dayNum, null)
   if (done) {
     game = null
     results(done)
@@ -574,7 +628,7 @@ function openDaily() {
 }
 function openMenu() {
   daily = dailyMeta()
-  const s = {played: 0, cleared: 0, bestStreak: 0, bestBar: 0, ...read('stats', {})}
+  const s = {played: 0, cleared: 0, bestStreak: 0, bestScore: 0, ...read('stats', {})}
   const option = (label, note, act) => {
     const b = el('button', {className: 'opt'}, el('span', {textContent: label}), el('small', {textContent: note}))
     b.onclick = () => {
@@ -590,14 +644,15 @@ function openMenu() {
   $('content').replaceChildren(
     h('How it works'),
     p('Name something in the category. A new rule slams down. Your next answer has to fit every rule so far. Six rounds, no timer, no repeats.'),
-    p('Break a rule and he cracks. Three cracks and he is dust. Typos and repeats are free.'),
-    p('Rare answers are worth up to three times the pressure. Later rounds are worth more. Each life you keep adds 2,000 bar if you finish.'),
+    p(`The rounds are worth ${POINTS.join(', ')}. That adds up to 100.`),
+    p(`A wrong answer costs a life and ${PENALTY} points, then you try again. Stuck? Skip costs a life and scores 0. Typos and repeats are free.`),
+    p('Lose all three lives and he is dust, but you keep your points. Rare answers earn a 💎, which breaks ties.'),
     h('Today'),
-    option(`Daily #${daily.dayNum}: ${CATEGORIES[daily.categoryIdx].title}`, read('press:' + daily.dayNum, null) ? 'See result' : 'Play', openDaily),
+    option(`Daily #${daily.dayNum}: ${CATEGORIES[daily.categoryIdx].title}`, read('day:' + daily.dayNum, null) ? 'See result' : 'Play', openDaily),
     h('Practice'),
     ...CATEGORIES.map((cat, i) => option(cat.title, `${cat.items.length} answers`, () => begin({categoryIdx: i, seed: randomSeed()}))),
     h('Your record'),
-    el('div', {className: 'nums'}, stat(s.played, 'Played'), stat(s.cleared, 'Diamonds'), stat(s.bestStreak, 'Best streak'), stat(bars(s.bestBar), 'Best bar')),
+    el('div', {className: 'nums'}, stat(s.played, 'Played'), stat(s.cleared, 'Diamonds'), stat(s.bestStreak, 'Best streak'), stat(s.bestScore, 'Best score')),
     h('No sound on your phone?'),
     (() => {
       const b = el('button', {className: 'opt'}, el('span', {textContent: 'Phone audio mode'}), el('small', {textContent: mediaMode ? 'On' : 'Off'}))
@@ -635,7 +690,7 @@ function route() {
   if (!duel) return openDaily()
   // A challenge on today's puzzle is today's puzzle. Nobody should play it twice.
   const today = duel.seed === daily.seed && duel.categoryIdx === daily.categoryIdx
-  const done = today && read('press:' + daily.dayNum, null)
+  const done = today && read('day:' + daily.dayNum, null)
   if (done) {
     game = null
     return results(done, duel)

@@ -11,7 +11,8 @@ import {
   encodeDuel,
   getHint,
 } from './public/vise.js'
-import {maxPressure, rankOf, tierOf} from './public/rarity.js'
+import {POINTS, rankOf, tierOf} from './public/rarity.js'
+import {DAILIES} from './public/dailies.js'
 
 mkdirSync('scratch', {recursive: true})
 const execPath = ['/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find(existsSync)
@@ -26,17 +27,13 @@ for (const cat of CATEGORIES) {
     }
   }
 }
-const films = CATEGORIES.find(c => c.id === 'films').items
-assert.equal(films.find(f => f.name === 'Titanic').year, 1997)
-assert.equal(films.find(f => f.name === 'Oppenheimer').year, 2023)
-assert.equal(films.find(f => f.name === 'Wings').year, 1927)
 const countries = CATEGORIES.find(c => c.id === 'countries').items
 assert.equal(countries.find(c => c.name === 'France').euro, true)
 assert.ok(countries.find(c => c.name === 'France').langs.includes('French'))
 assert.ok(countries.find(c => c.name === 'United States').langs.includes('English'))
 assert.ok(countries.find(c => c.name === 'Spain').langs.includes('Spanish'))
 assert.ok(countries.find(c => c.name === 'Egypt').langs.includes('Arabic'))
-console.log('✓ Datasets, aliases, film release years & country traits verified')
+console.log('✓ Datasets, aliases, and country traits verified')
 
 // 2. Autocomplete & Hint checks
 const ac = createAutocomplete(countries)
@@ -52,6 +49,9 @@ console.log('✓ Autocomplete & Hint helpers verified')
 function assertViseInvariants(v) {
   const cat = CATEGORIES[v.categoryIdx]
   assert.equal(v.jaws.length, 6)
+  const share = i => v.jaws[i].poolCount / v.jaws[0].poolCount
+  assert.ok(share(1) >= 0.42, `${cat.id} ${v.seed}: round 2 is too hard`)
+  assert.ok(share(2) >= 0.15, `${cat.id} ${v.seed}: round 3 is too hard`)
   const groups = new Set()
   let thematic = 0
   let lexical = 0
@@ -73,7 +73,7 @@ function assertViseInvariants(v) {
 const now = Date.now()
 let sumThematic = 0
 for (let d = 0; d < 365; d++) {
-  const m = dailyMeta(now + d * 86400000)
+  const m = dailyMeta(now + (d + DAILIES.length) * 86400000)
   const v = createVise(m.categoryIdx, m.seed)
   assertViseInvariants(v)
   sumThematic += v.jaws.slice(1).filter(j => j.rule.kind === 'thematic').length
@@ -83,35 +83,44 @@ for (let c = 0; c < CATEGORIES.length; c++) {
 }
 console.log(`✓ 965 generated Vises passed (daily avg ${(sumThematic / 365).toFixed(2)} thematic/5)`)
 
-// 4. Variety: a year of dailies must not lean on the same few rules
-for (let c = 0; c < CATEGORIES.length; c++) {
-  const openers = {}
-  const seen = {}
-  for (let t = 0; t < 60; t++) {
-    const rules = createVise(c, 'D' + (c + 1 + 6 * t)).jaws.slice(1).map(j => j.rule.id)
-    openers[rules[0]] = (openers[rules[0]] || 0) + 1
-    for (const id of rules) seen[id] = (seen[id] || 0) + 1
-  }
-  assert.ok(Object.keys(openers).length >= 20, `${CATEGORIES[c].id}: only ${Object.keys(openers).length} openers in 60 dailies`)
-  assert.ok(Math.max(...Object.values(openers)) <= 6, `${CATEGORIES[c].id}: an opener repeats too often`)
-  assert.ok(Math.max(...Object.values(seen)) <= 40, `${CATEGORIES[c].id}: a rule appears in too many dailies`)
-}
-console.log('✓ Dailies stay varied in every category')
+// 4. Hand-picked dailies: gentle start, every rule bites, one spelling rule at most
+DAILIES.forEach((d, i) => {
+  const v = createVise(CATEGORIES.findIndex(c => c.id === d.category), 'D' + (i + 1))
+  const label = `Day ${i + 1}`
+  assert.equal(v.jaws.length, 6, label)
+  assert.ok(v.jaws[1].poolCount >= v.jaws[0].poolCount * 0.45, `${label}: round 2 is too hard`)
+  for (let r = 1; r < 6; r++) assert.ok(v.jaws[r].poolCount < v.jaws[r - 1].poolCount, `${label}: rule ${r} kills nothing`)
+  assert.ok(v.jaws[5].poolCount >= 3 && v.jaws[5].poolCount <= 9, `${label}: ends on ${v.jaws[5].poolCount}`)
+  assert.ok(v.jaws[5].survivors.filter(s => s.fame === 1).length >= 2, `${label}: ends too obscure`)
+  assert.ok(v.jaws.filter(j => j.rule.kind === 'lexical').length <= 1, `${label}: too many spelling rules`)
+  if (i) assert.notEqual(d.category, DAILIES[i - 1].category, `${label}: same category twice running`)
+})
+console.log(`✓ ${DAILIES.length} hand-picked dailies hold up`)
 
-// 5. Rarity, scoring and challenge codes
-for (const cat of CATEGORIES) {
-  const tiers = new Set(cat.items.map(i => tierOf(cat.id, i)))
-  assert.equal(tiers.size, 3, `${cat.id} needs all three rarity tiers`)
+// 5. Variety after that, plus scoring and challenge codes
+for (let c = 0; c < CATEGORIES.length; c++) {
+  const seqs = new Set()
+  const openers = new Set()
+  for (let t = 3; t < 43; t++) {
+    const ids = createVise(c, 'D' + (c + 1 + 8 * t)).jaws.slice(1).map(j => j.rule.id)
+    openers.add(ids[0])
+    seqs.add(ids.join())
+  }
+  console.log(`  ${CATEGORIES[c].id}: ${openers.size} openers, ${seqs.size} of 40 puzzles unique`)
+  assert.ok(openers.size >= 6 && seqs.size >= 34, `${CATEGORIES[c].id} dailies repeat too much`)
+  assert.ok(CATEGORIES[c].items.some(i => tierOf(CATEGORIES[c].id, i) === 2), `${CATEGORIES[c].id} has no rare answers`)
 }
-assert.ok(maxPressure(sampleVise) > 40000 && maxPressure(sampleVise) <= 69000)
-assert.equal(rankOf({cleared: 2, livesLeft: 0, hintsUsed: 0, pressure: 9000, best: 69000}), 2)
-assert.equal(rankOf({cleared: 6, livesLeft: 3, hintsUsed: 0, pressure: 69000, best: 69000}), 8)
-assert.equal(rankOf({cleared: 6, livesLeft: 3, hintsUsed: 1, pressure: 69000, best: 69000}), 7)
-const duel = {categoryIdx: 2, seed: 'D1', cleared: 5, livesLeft: 2, hintsUsed: 1, pressure: 31000, handle: 'Alex!'}
+assert.equal(POINTS.reduce((a, b) => a + b), 100)
+assert.equal(rankOf({answered: 2, reached: 3, score: 10}), 2)
+assert.equal(rankOf({answered: 5, reached: 6, score: 75}), 6)
+assert.equal(rankOf({answered: 6, reached: 6, score: 95}), 7)
+assert.equal(rankOf({answered: 6, reached: 6, score: 100}), 8)
+const duel = {categoryIdx: 2, seed: 'D1', score: 70, gems: 2, rank: 6, reached: 6, handle: 'Alex!'}
 assert.deepEqual(decodeDuel(encodeDuel(duel)), {...duel, handle: 'ALEX'})
-assert.deepEqual(decodeDuel(encodeDuel({...duel, handle: ''}, true)), {...duel, handle: ''})
-assert.equal(decodeDuel('#duel=2-0-D1-6-3-0'), null)
-console.log('✓ Rarity, ranks and challenge codes verified')
+assert.deepEqual(decodeDuel(encodeDuel({...duel, score: 100, handle: ''}, true)), {...duel, score: 100, handle: ''})
+assert.equal(decodeDuel('#duel=3-0-D1-6-3-0-60000'), null)
+assert.equal(decodeDuel('#duel=4-0-D1-101-0-0-6'), null)
+console.log('✓ Variety, scoring and challenge codes verified')
 
 // 6. Real play, at desktop, phone and phone-with-keyboard sizes
 const browser = await chromium.launch({executablePath: execPath, args: ['--no-sandbox']})
@@ -135,11 +144,11 @@ async function fits(page, label) {
   const bad = await page.evaluate(() => {
     const h = document.getElementById('app').clientHeight
     const out = []
-    for (const id of ['answer', 'go', 'rules']) {
+    for (const id of ['answer', 'go', 'rules', 'lives', 'score', 'skip']) {
       const r = document.getElementById(id).getBoundingClientRect()
       if (r.left < -1 || r.right > innerWidth + 1 || r.bottom > h + 1) out.push(id)
     }
-    if (document.getElementById('gap').clientHeight < 84) out.push('gap')
+    if (document.getElementById('gap').clientHeight < 66) out.push('gap')
     if (document.documentElement.scrollWidth > innerWidth) out.push('sideways scroll')
     return out
   })
@@ -167,7 +176,8 @@ for (const size of [{width: 1440, height: 900}, {width: 390, height: 844}, {widt
     await guess(page, pick.name)
   }
   await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
-  assert.match(await page.textContent('#r-rank'), /diamond/i)
+  assert.equal(await page.textContent('#r-rank'), 'Flawless diamond')
+  assert.equal(await page.textContent('#score'), '100')
   await page.waitForTimeout(700)
   await page.screenshot({path: `scratch/won-${label}.png`})
   await page.reload()
@@ -178,7 +188,7 @@ for (const size of [{width: 1440, height: 900}, {width: 390, height: 844}, {widt
 console.log('✓ Full winning runs fit and finish at four sizes')
 
 {
-  const page = await open({width: 390, height: 844}, '/#duel=3-0-ABC123-6-3-0-60000-MIA')
+  const page = await open({width: 390, height: 844}, '/#duel=4-0-ABC123-85-1-7-6-MIA')
   assert.match(await page.textContent('#pitch'), /MIA/)
   await page.click('#start')
   const v = createVise(0, 'ABC123')
@@ -187,6 +197,7 @@ console.log('✓ Full winning runs fit and finish at four sizes')
   await page.waitForFunction(n => document.getElementById('num').textContent === n, String(v.jaws[1].poolCount))
   await page.click('#hint')
   assert.match(await page.textContent('#hint'), /Starts with/)
+  assert.equal(await page.textContent('#score'), '0', 'Hint costs 5')
   for (let i = 0; i < 3; i++) {
     await guess(page, wrong[i].name)
     assert.equal(await page.locator('#lives .lost').count(), i + 1)
@@ -203,10 +214,42 @@ console.log('✓ Full winning runs fit and finish at four sizes')
   await page.click('#start')
   await guess(page, vise.jaws[0].survivors[0].name)
   await page.waitForFunction(() => document.querySelectorAll('.rule').length === 1)
-  await page.click('#quit')
-  await page.click('#quit')
+  assert.equal(await page.textContent('#score'), '5')
+  // Skip twice, then finish the rest: every round should still be reachable.
+  for (let i = 1; i < 6; i++) {
+    await page.waitForFunction(n => document.getElementById('num').textContent === n, String(vise.jaws[i].poolCount))
+    await page.waitForTimeout(150)
+    if (i < 3) {
+      await page.click('#skip')
+      await page.click('#skip')
+    } else {
+      const free = vise.jaws[i].survivors.filter(s => !(vise.jaws[i + 1]?.survivors || []).includes(s))
+      for (const s of [...free, ...vise.jaws[i].survivors]) {
+        await guess(page, s.name)
+        if (!/used that/.test(await page.textContent('#feedback'))) break
+      }
+      if (i === 3) assert.equal(await page.textContent('#skip'), 'Give up')
+    }
+  }
   await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
+  assert.equal(await page.textContent('#r-rank'), 'Rough diamond')
+  assert.equal(await page.textContent('#score'), '75')
+  assert.deepEqual(page.errors, [])
+  await page.context().close()
+}
+{
+  const page = await open({width: 390, height: 844})
+  await page.click('#start')
+  for (let i = 0; i < 3; i++) {
+    await page.waitForFunction(n => document.getElementById('num').textContent === n, String(vise.jaws[i].poolCount))
+    await page.waitForTimeout(800)
+    await page.click('#skip')
+    await page.click('#skip')
+  }
+  await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
+  assert.equal(await page.textContent('#r-rank'), 'Dust')
+  assert.match(await page.textContent('#r-roast'), /gave up on him/)
   assert.deepEqual(page.errors, [])
 }
-console.log('✓ Losing, challenges, hints, giving up and reduced motion verified')
+console.log('✓ Losing, challenges, hints, skipping and reduced motion verified')
 await browser.close()

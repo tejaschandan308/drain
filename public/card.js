@@ -8,10 +8,10 @@ export async function drawCard(run) {
   const W = (cv.width = 1080)
   const H = (cv.height = 1350)
   const c = cv.getContext('2d')
-  const won = run.cleared === 6
+  const won = run.reached === 6
   const steel = '#14161b'
   const cream = '#fff6e4'
-  c.fillStyle = HEAT[won ? 6 : run.cleared]
+  c.fillStyle = HEAT[won ? 6 : run.reached]
   c.fillRect(0, 0, W, H)
   const ground = 800
   if (won) {
@@ -59,12 +59,13 @@ export async function drawCard(run) {
   text(run.categoryTitle, W - 72, 146, 36, {align: 'right', max: 340, weight: 700})
   text(run.rankName, 72, 970, 150)
   text(run.roast, 72, 1034, 42, {weight: 600, color: '#c9ccd4'})
-  text(run.pressure.toLocaleString('en-US') + ' bar', 72, 1140, 76, {color: '#ffd21f'})
+  text(`${run.score}/100`, 72, 1144, 88, {color: '#ffd21f'})
+  if (run.gems) text(`${run.gems} rare`, W - 72, 1140, 48, {align: 'right', max: 400})
   for (let i = 0; i < 6; i++) {
     const x = 72 + i * 158
-    c.fillStyle = i < run.cleared ? (i === 5 ? HEAT[6] : HEAT[i]) : '#262a32'
+    c.fillStyle = run.rounds[i]?.answer ? (i === 5 ? HEAT[6] : HEAT[i]) : '#262a32'
     c.fillRect(x, 1180, 146, 44)
-    if (i < run.cleared && run.tiers[i] === 2) {
+    if (run.rounds[i]?.tier === 2) {
       c.fillStyle = steel
       c.beginPath()
       c.moveTo(x + 73, 1187)

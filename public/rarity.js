@@ -5,8 +5,10 @@ const list = s => new Set(s.split(',').map(x => x.trim()))
 const OBVIOUS = {
   countries: list("United States,Canada,Mexico,Brazil,Argentina,United Kingdom,France,Germany,Italy,Spain,Portugal,Netherlands,Greece,Russia,China,Japan,India,Australia,Egypt,South Africa,Nigeria,Kenya,Turkey,Switzerland,Sweden,Norway,Ireland,South Korea,Thailand,Saudi Arabia,Pakistan,Indonesia,Poland,New Zealand,Vietnam"),
   capitals: list("London,Paris,Berlin,Rome,Madrid,Lisbon,Amsterdam,Athens,Moscow,Beijing,Tokyo,New Delhi,Canberra,Cairo,Washington, D.C.,Washington D.C.,Ottawa,Mexico City,Dublin,Bangkok,Seoul,Stockholm,Oslo,Vienna,Brussels,Buenos Aires,Copenhagen"),
-  films: list("The Godfather,Titanic,Forrest Gump,Gladiator,Parasite,Oppenheimer,Rocky,Schindler's List,The Sound of Music,Gone with the Wind,Casablanca,Braveheart,Slumdog Millionaire,The Lord of the Rings: The Return of the King,The Silence of the Lambs,Moonlight,Everything Everywhere All at Once,Ben-Hur"),
-  elements: list("Hydrogen,Helium,Carbon,Nitrogen,Oxygen,Sodium,Iron,Gold,Silver,Copper,Aluminum,Aluminium,Calcium,Potassium,Lead,Zinc,Uranium,Mercury,Neon,Chlorine"),
+  candy: list("Snickers,M&M's,Twix,Kit Kat,Reese's Peanut Butter Cups,Skittles,Starburst,Hershey's Bar,Sour Patch Kids,Twizzlers,Milky Way"),
+  food: list("McDonald's,Burger King,Wendy's,Taco Bell,KFC,Subway,Chick-fil-A,Starbucks,Domino's,Pizza Hut,Chipotle,Dunkin'"),
+  toons: list("Frozen,The Lion King,Toy Story,Moana,Finding Nemo,Cinderella,Aladdin,Snow White and the Seven Dwarfs,Cars,The Little Mermaid,Beauty and the Beast,Up,Encanto"),
+  nba: list("Lakers,Celtics,Warriors,Bulls,Knicks,Heat"),
   states: list("California,Texas,Florida,New York,Alaska,Hawaii,Washington,Illinois,Georgia,Arizona,Colorado,Nevada"),
   animals: list("Lion,Tiger,Elephant,Giraffe,Zebra,Cheetah,Wolf,Fox,Bear,Panda,Koala,Kangaroo,Gorilla,Horse,Deer,Goat,Sheep,Cow,Pig,Dog,Cat,Rabbit,Squirrel,Mouse,Rat,Dolphin,Whale,Seal,Bat,Eagle,Owl,Crow,Parrot,Duck,Goose,Chicken,Penguin,Pigeon,Crocodile,Snail,Turtle,Frog,Shark,Salmon,Octopus,Ant,Bee,Butterfly,Mosquito,Cobra"),
 }
@@ -16,10 +18,11 @@ const RARE = {
   animals: list("Wombat,Baboon,Yak,Hare,Badger,Mongoose,Jackal,Narwhal,Beluga,Manatee,Anteater,Wolverine,Ferret,Pangolin,Capybara,Albatross,Stork,Heron,Kingfisher,Magpie,Mamba,Viper,Gecko,Newt,Axolotl,Salamander,Trout,Barracuda,Eel,Manta Ray,Slug,Moth,Komodo Dragon,Puffin,Emu,Platypus"),
 }
 
-export const TIERS = [
-  {id: 'obvious', label: 'Obvious', mult: 1, lines: ['Everyone said that one.', 'Bold. No, wait. The other one.', 'Your aunt got that too.', 'Safe. Very safe.']},
-  {id: 'solid', label: 'Solid', mult: 2, lines: ['Respectable.', 'Now we are getting somewhere.', 'You have read a book.', 'He felt that one.']},
-  {id: 'rare', label: 'Rare', mult: 3, lines: ['Who even knows that?', 'Show-off.', 'Say that one at parties.', 'Where did that come from?']},
+// Tone only. The tier picks the joke and the sound, and tier 2 earns a gem.
+export const LINES = [
+  ['Everyone said that one.', 'Bold. No, wait. The other one.', 'Your aunt got that too.', 'Safe. Very safe.'],
+  ['Respectable.', 'Now we are getting somewhere.', 'He felt that one.', 'Good hands.'],
+  ['Who even knows that?', 'Show-off.', 'Say that one at parties.', 'Where did that come from?'],
 ]
 
 export function tierOf(categoryId, item) {
@@ -28,27 +31,9 @@ export function tierOf(categoryId, item) {
   return 1
 }
 
-// Pressure in bar. Later rounds push harder, rarer answers multiply it.
-export const barFor = (round, tier) => 1000 * round * TIERS[tier].mult
-export const LIFE_BAR = 2000
-
-// Best score this puzzle allows. Pools are nested, so filling the tightest round
-// first with its rarest unused answer is optimal.
-export function maxPressure(vise) {
-  const used = new Set()
-  let total = 3 * LIFE_BAR
-  for (let i = vise.jaws.length - 1; i >= 0; i--) {
-    let best = null
-    let tier = -1
-    for (const item of vise.jaws[i].survivors) {
-      const t = tierOf(vise.category.id, item)
-      if (!used.has(item) && t > tier) [best, tier] = [item, t]
-    }
-    used.add(best)
-    total += barFor(i + 1, Math.max(0, tier))
-  }
-  return total
-}
+// Six rounds add up to 100. Mistakes and the hint each take 5 off.
+export const POINTS = [5, 10, 15, 20, 25, 25]
+export const PENALTY = 5
 
 export const RANKS = [
   {name: 'Dust', roast: 'He never stood a chance.'},
@@ -57,21 +42,13 @@ export const RANKS = [
   {name: 'Coal', roast: 'Started as coal. Ended as coal.'},
   {name: 'Anthracite', roast: 'That is posh coal. It is still coal.'},
   {name: 'Graphite', roast: 'One round off a diamond. You are a pencil.'},
-  {name: 'Rough diamond', roast: 'You survived. The answers were a bit safe.'},
+  {name: 'Rough diamond', roast: 'You made it out. You also skipped a bit.'},
   {name: 'Diamond', roast: 'Pressure looks good on you.'},
-  {name: 'Flawless diamond', roast: 'Not a scratch. Send this to someone.'},
+  {name: 'Flawless diamond', roast: 'A perfect 100. Send this to someone.'},
 ]
-export function rankOf({cleared, livesLeft, hintsUsed, pressure, best}) {
-  if (cleared < 6) return cleared
-  const share = pressure / best
-  if (share >= 0.8 && livesLeft === 3 && !hintsUsed) return 8
-  return share >= 0.6 ? 7 : 6
+// answered: rounds with a right answer. reached: rounds got through, skips included.
+export function rankOf({answered, reached, score}) {
+  if (reached < 6) return answered
+  if (answered < 6) return 6
+  return score === 100 ? 8 : 7
 }
-
-// Real pressures, so the number means something.
-export const MARKS = [
-  [1086, 'Deeper than the Mariana Trench'],
-  [4000, 'Water this hard cuts steel'],
-  [10000, 'Ten times the deepest ocean'],
-  [50000, 'This is where diamonds form'],
-]

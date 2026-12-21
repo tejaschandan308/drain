@@ -111,10 +111,11 @@ for (let c = 0; c < CATEGORIES.length; c++) {
   assert.ok(CATEGORIES[c].items.some(i => tierOf(CATEGORIES[c].id, i) === 2), `${CATEGORIES[c].id} has no rare answers`)
 }
 assert.equal(POINTS.reduce((a, b) => a + b), 100)
-assert.equal(rankOf({answered: 2, reached: 3, score: 10}), 2)
-assert.equal(rankOf({answered: 5, reached: 6, score: 75}), 6)
-assert.equal(rankOf({answered: 6, reached: 6, score: 95}), 7)
-assert.equal(rankOf({answered: 6, reached: 6, score: 100}), 8)
+assert.equal(rankOf({answered: 2, reached: 3, livesLeft: 0, hintsUsed: 0}), 2)
+assert.equal(rankOf({answered: 5, reached: 6, livesLeft: 2, hintsUsed: 0}), 6)
+assert.equal(rankOf({answered: 6, reached: 6, livesLeft: 3, hintsUsed: 1}), 7)
+assert.equal(rankOf({answered: 6, reached: 6, livesLeft: 2, hintsUsed: 0}), 7)
+assert.equal(rankOf({answered: 6, reached: 6, livesLeft: 3, hintsUsed: 0}), 8)
 const duel = {categoryIdx: 2, seed: 'D1', score: 70, gems: 2, rank: 6, reached: 6, handle: 'Alex!'}
 assert.deepEqual(decodeDuel(encodeDuel(duel)), {...duel, handle: 'ALEX'})
 assert.deepEqual(decodeDuel(encodeDuel({...duel, score: 100, handle: ''}, true)), {...duel, score: 100, handle: ''})
@@ -201,9 +202,11 @@ console.log('✓ Full winning runs fit and finish at four sizes')
   for (let i = 0; i < 3; i++) {
     await guess(page, wrong[i].name)
     assert.equal(await page.locator('#lives .lost').count(), i + 1)
+    assert.equal(await page.textContent('#score'), '0', 'Mistakes never touch the score')
   }
   await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
   assert.equal(await page.textContent('#r-rank'), 'Soot')
+  assert.match(await page.textContent('#log'), /Used the hint−5/)
   assert.match(await page.textContent('#r-duel'), /MIA is .* harder/)
   assert.match(await page.textContent('#saved'), /Would have saved him/)
   assert.deepEqual(page.errors, [])
@@ -233,6 +236,8 @@ console.log('✓ Full winning runs fit and finish at four sizes')
   }
   await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
   assert.equal(await page.textContent('#r-rank'), 'Rough diamond')
+  const listed = await page.$$eval('#log li > span:last-child', els => els.reduce((sum, e) => sum + (parseInt(e.textContent.replace('−', '-')) || 0), 0))
+  assert.equal(listed, 75, 'The list must add up to the score')
   assert.equal(await page.textContent('#score'), '75')
   assert.deepEqual(page.errors, [])
   await page.context().close()
@@ -249,6 +254,21 @@ console.log('✓ Full winning runs fit and finish at four sizes')
   await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
   assert.equal(await page.textContent('#r-rank'), 'Dust')
   assert.match(await page.textContent('#r-roast'), /gave up on him/)
+  assert.deepEqual(page.errors, [])
+}
+{
+  // Two right, then three wrong: the points already earned must survive.
+  const page = await open({width: 390, height: 844})
+  await page.click('#start')
+  for (let i = 0; i < 2; i++) {
+    await page.waitForFunction(n => document.getElementById('num').textContent === n, String(vise.jaws[i].poolCount))
+    await guess(page, vise.jaws[i].survivors.find(s => !vise.jaws[i + 1].survivors.includes(s)).name)
+  }
+  await page.waitForFunction(n => document.getElementById('num').textContent === n, String(vise.jaws[2].poolCount))
+  for (const s of vise.jaws[0].survivors.filter(s => !vise.jaws[1].survivors.includes(s)).slice(1, 4)) await guess(page, s.name)
+  await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
+  await page.waitForTimeout(1200)
+  assert.equal(await page.textContent('#r-num'), '15')
   assert.deepEqual(page.errors, [])
 }
 console.log('✓ Losing, challenges, hints, skipping and reduced motion verified')

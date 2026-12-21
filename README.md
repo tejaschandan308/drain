@@ -13,7 +13,7 @@ The specks floating around him are the answers that still fit, one speck each.
 ## Rules
 
 - Each answer must fit every rule so far. No repeats, unless every remaining answer has been used.
-- A wrong answer costs a life and 5 points, then you try again. Typos and repeats are free.
+- A wrong answer costs a life, then you try again. Typos and repeats are free.
 - **Skip** costs a life, scores 0 and shows an answer that would have worked. On the last life it becomes Give up.
 - One hint per run: first letter and length, for 5 points.
 - Suggestions always search the whole category, so they never give away what fits.
@@ -24,7 +24,7 @@ Six rounds worth 5, 10, 15, 20, 25 and 25. That makes 100. You keep your points 
 
 Rare answers earn a 💎, which breaks ties but adds no points. What counts as rare is set by hand in `rarity.js` and the datasets.
 
-Finish with all six answered for a Diamond, a perfect 100 for a Flawless diamond, or with a skip for a Rough diamond. Run out of lives and you are somewhere between Dust and Graphite.
+Finish with all six answered for a Diamond, all three lives and no hint for a Flawless diamond, or with a skip for a Rough diamond. Run out of lives and you are somewhere between Dust and Graphite.
 
 ## Dailies
 

@@ -31,9 +31,9 @@ export function tierOf(categoryId, item) {
   return 1
 }
 
-// Six rounds add up to 100. Mistakes and the hint each take 5 off.
+// Six rounds add up to 100. Mistakes cost lives, not points. Only the hint does.
 export const POINTS = [5, 10, 15, 20, 25, 25]
-export const PENALTY = 5
+export const HINT_COST = 5
 
 export const RANKS = [
   {name: 'Dust', roast: 'He never stood a chance.'},
@@ -44,11 +44,11 @@ export const RANKS = [
   {name: 'Graphite', roast: 'One round off a diamond. You are a pencil.'},
   {name: 'Rough diamond', roast: 'You made it out. You also skipped a bit.'},
   {name: 'Diamond', roast: 'Pressure looks good on you.'},
-  {name: 'Flawless diamond', roast: 'A perfect 100. Send this to someone.'},
+  {name: 'Flawless diamond', roast: 'Not a single slip. Send this to someone.'},
 ]
 // answered: rounds with a right answer. reached: rounds got through, skips included.
-export function rankOf({answered, reached, score}) {
+export function rankOf({answered, reached, livesLeft, hintsUsed}) {
   if (reached < 6) return answered
   if (answered < 6) return 6
-  return score === 100 ? 8 : 7
+  return livesLeft === 3 && !hintsUsed ? 8 : 7
 }

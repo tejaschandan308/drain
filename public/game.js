@@ -2,7 +2,7 @@ import {
   CATEGORIES, createAutocomplete, createMatcher, createVise, dailyMeta, decodeDuel, encodeDuel,
   evaluateGuess, getHint, hasLengthRule, lettersOnly, randomSeed, sanitizeHandle, shareText,
 } from './vise.js'
-import {LINES, PENALTY, POINTS, rankOf, RANKS, tierOf} from './rarity.js'
+import {HINT_COST, LINES, POINTS, rankOf, RANKS, tierOf} from './rarity.js'
 import * as audio from './audio.js'
 import {createStage, HEAT} from './stage.js'
 import {drawCard} from './card.js'
@@ -151,7 +151,7 @@ function begin({categoryIdx, seed, daily: day = null, duel = null}) {
   $('num').textContent = items.length
   $('count-label').textContent = fitLabel(0)
   $('hint').disabled = false
-  $('hint').textContent = `Hint, −${PENALTY}`
+  $('hint').textContent = `Hint, −${HINT_COST}`
   hideShout()
   closeSuggestions()
   paintRules()
@@ -190,15 +190,16 @@ function paintLives() {
     `<svg viewBox="0 0 24 22" class="${i < game.lives ? '' : 'lost'}"><path d="M12 20 2 10V5l4-3h3l3 3 3-3h3l4 3v5z"/></svg>`).join('')
 }
 
-function addScore(points) {
+// Always the points earned less the hint, so the results list adds up to it.
+function updateScore() {
   const before = game.score
-  game.score = Math.max(0, Math.min(100, before + points))
+  game.score = Math.max(0, game.rounds.reduce((sum, r) => sum + (r.gain || 0), 0) - game.hints * HINT_COST)
   paintScore()
   if (game.score === before) return
   const box = $('score')
   box.classList.remove('up', 'down')
   void box.offsetWidth
-  box.classList.add(points > 0 ? 'up' : 'down')
+  box.classList.add(game.score > before ? 'up' : 'down')
 }
 function paintScore() {
   $('score').textContent = game.score
@@ -298,7 +299,6 @@ $('form').onsubmit = async e => {
 
   if (res.status === 'violated') {
     game.lives--
-    addScore(-PENALTY)
     calmSkip()
     for (const p of plates) p.classList.add(res.failedRules.some(f => f.index === +p.dataset.i) ? 'fail' : 'pass')
     setTimeout(() => plates.forEach(p => p.classList.remove('pass', 'fail')), 2600)
@@ -325,7 +325,7 @@ $('form').onsubmit = async e => {
     await pause(105)
     if (game !== run) return
   }
-  addScore(gain)
+  updateScore()
   const lines = LINES[tier]
   shout(res.item.name, tier === 2 ? `+${gain} and a rare 💎` : `+${gain} points`, lines[(res.item.name.length + idx) % lines.length], 't' + tier)
   stage.cheer(tier)
@@ -399,7 +399,7 @@ $('hint').onclick = () => {
   const h = getHint(game.vise, game.idx, game.used)
   if (!h) return
   game.hints = 1
-  addScore(-PENALTY)
+  updateScore()
   $('hint').disabled = true
   $('hint').textContent = `Starts with ${h.firstLetter}, ${h.letterCount} letters`
   audio.autocorrect()
@@ -493,7 +493,7 @@ function finish() {
   const {vise, rounds, lives, hints, day, duel, idx, score} = game
   const reached = rounds.length
   const answered = rounds.filter(r => r.answer).length
-  const rank = rankOf({answered, reached, score})
+  const rank = rankOf({answered, reached, livesLeft: lives, hintsUsed: hints})
   const used = new Set(rounds.map(r => r.answer))
   const run = {
     v: 2, categoryIdx: vise.categoryIdx, categoryTitle: vise.category.title, seed: vise.seed, daily: day,
@@ -546,6 +546,7 @@ function results(run, duel = null, fresh = false) {
     row.style.setProperty('--c', r.answer ? RAIL[i] : '#262a32')
     return row
   }))
+  if (run.hintsUsed) $('log').append(el('li', {}, el('i'), el('span', {}, el('b', {textContent: 'Used the hint'})), el('span', {textContent: `−${HINT_COST}`})))
   $('saved').hidden = !run.saved.length
   $('saved').textContent = `Would have saved him: ${run.saved.join(', ')}`
   $('handle').value = read('handle', '')
@@ -645,7 +646,7 @@ function openMenu() {
     h('How it works'),
     p('Name something in the category. A new rule slams down. Your next answer has to fit every rule so far. Six rounds, no timer, no repeats.'),
     p(`The rounds are worth ${POINTS.join(', ')}. That adds up to 100.`),
-    p(`A wrong answer costs a life and ${PENALTY} points, then you try again. Stuck? Skip costs a life and scores 0. Typos and repeats are free.`),
+    p(`A wrong answer costs a life, then you try again. Stuck? Skip costs a life and scores 0. The hint costs ${HINT_COST} points. Typos and repeats are free.`),
     p('Lose all three lives and he is dust, but you keep your points. Rare answers earn a 💎, which breaks ties.'),
     h('Today'),
     option(`Daily #${daily.dayNum}: ${CATEGORIES[daily.categoryIdx].title}`, read('day:' + daily.dayNum, null) ? 'See result' : 'Play', openDaily),

@@ -8,6 +8,11 @@ try{
 const errors=[]
 p.on('pageerror',e=>{console.log(e);errors.push(e.message)})
 await p.addInitScript(()=>{
+  const play=HTMLMediaElement.prototype.play
+  HTMLMediaElement.prototype.play=function(){
+    window.mediaPlayer=this
+    return play.call(this)
+  }
   const connect=AudioNode.prototype.connect
   AudioNode.prototype.connect=function(to,...rest){
     if(to===this.context.destination){
@@ -29,6 +34,13 @@ console.log('startup sound peak',await p.evaluate(()=>window.peak))
 assert.ok(await p.evaluate(()=>peak>.01))
 await shot('start')
 await p.tap('#sound')
+await p.tap('#mediaTest')
+await p.waitForFunction(()=>window.mediaPlayer?.currentTime>0)
+assert.equal(await p.textContent('#count'),'0')
+await shot('audio')
+await p.tap('#webTest')
+await p.tap('#quiet')
+await p.tap('#soundDone')
 await p.waitForTimeout(230)
 await p.evaluate(()=>window.peak=0)
 await p.fill('input','London')

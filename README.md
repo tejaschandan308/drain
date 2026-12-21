@@ -27,3 +27,11 @@ A finished run prints a ticket showing actual tank history. Drag sideways to sha
 Run `npm run build` after changes to regenerate the standalone DRAIN.html with embedded scripts, fonts and styles. Open that file in a browser for offline play. Tickets produced offline share a short challenge code. The recipient can open Help and choose Enter duel code in their own offline copy.
 
 Run `node mobile-test.js` with the server running to test touch input, audio levels, compact layout, receipt history, and the standalone HTML. The mechanical interface also includes Inter Tight (OFL) and QR Code Generator for JavaScript by Kazuhiko Arase (MIT).
+
+## Sound check
+
+Before a run, tap the speaker to compare Full mix (Web Audio) and Media audio (synthesized WAV cues played through a native media element). Each test plays three notes, unmutes the game and saves the chosen output on this device. During a run, the speaker directly toggles mute. On iOS, DRAIN requests a media playback session where available. The fallback plays one effect at a time without continuous background audio.
+
+## Deployment
+
+Import the repository into Vercel using the repository root. The project config runs `npm run build` and serves only `public/`. Use feature branches for preview builds and main for production. No API keys or database are needed.

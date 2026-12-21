@@ -38,13 +38,72 @@ window.addEventListener('resize',layout)
 window.visualViewport?.addEventListener('resize',layout)
 window.visualViewport?.addEventListener('scroll',layout)
 document.fonts.ready.then(layout)
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+let mediaMode=read('mediaMode',ios&&!navigator.audioSession)
+audio.useMedia(mediaMode)
+function updateSpeaker(){
+  const button=$('#sound')
+  button.innerHTML=icon(muted?'mute':'sound')
+  button.setAttribute('aria-label',mode==='live'?(muted?'Enable audio':'Mute audio'):'Sound settings')
+}
 function setMuted(value){
   muted=value;audio.mute(muted);save('muted',muted)
-  $('#sound').innerHTML=icon(muted?'mute':'sound')
-  $('#sound').setAttribute('aria-label',muted?'Enable audio':'Mute audio')
+  updateSpeaker()
 }
 setMuted(muted)
-$('#sound').onclick=()=>{audio.unlock();setMuted(!muted);if(!muted)audio.chime();if(mode==='live')focus()}
+function soundStatus(text){
+  if($('#audioStatus'))$('#audioStatus').textContent=text
+}
+let testing=0
+function testSound(useMedia){
+  const id=++testing
+  mediaMode=useMedia
+  audio.useMedia(mediaMode)
+  setMuted(false)
+  const playing=audio.test()
+  mediaMode=audio.state()==='media'
+  save('mediaMode',mediaMode)
+  $('#webTest').classList.toggle('selected',!mediaMode)
+  $('#mediaTest').classList.toggle('selected',mediaMode)
+  $('#quiet').textContent='Mute game'
+  soundStatus('Listen for three rising notes.')
+  if(mediaMode){
+    playing?.then(ok=>{
+      if(testing===id&&!ok)soundStatus('Playback blocked. Try opening this page directly in Safari.')
+    })
+  }else setTimeout(()=>{
+    if(testing===id&&audio.state()!=='running')soundStatus('Audio paused by browser. Try Media audio.')
+  },600)
+}
+window.addEventListener('soundblocked',()=>soundStatus('Playback blocked. Open the game in Safari and try again.'))
+$('#sound').onclick=()=>{
+  if(mode==='live'){
+    setMuted(!muted)
+    if(!muted)audio.test()
+    focus()
+    return
+  }
+  modal(`<div class="small">DRAIN / Audio</div><h2>Sound check</h2>
+    <p>Tap a mode to play three notes. The game remembers your choice.</p>
+    <button class="option ${mediaMode?'':'selected'}" id="webTest">Full mix <small>Test ▶</small></button>
+    <button class="option ${mediaMode?'selected':''}" id="mediaTest">Media audio <small>Test ▶</small></button>
+    <p id="audioStatus" role="status">${muted?'Game muted. Tap either test to unmute.':'If the full mix is silent, try Media audio.'}</p>
+    <p>On iPhone, open in Safari and turn up media volume while testing. Check Bluetooth output too.</p>
+    <button class="option" id="quiet">${muted?'Enable sound':'Mute game'}</button>
+    <button class="primary" id="soundDone">Done</button>`)
+  $('#mediaTest').onclick=()=>testSound(true)
+  $('#webTest').onclick=()=>testSound(false)
+  $('#quiet').onclick=()=>{
+    if(muted)testSound(mediaMode)
+    else{
+      ++testing
+      setMuted(true)
+      $('#quiet').textContent='Enable sound'
+      soundStatus('Game muted.')
+    }
+  }
+  $('#soundDone').onclick=close
+}
 function reset(){
   samples=[];lastSecond=15
   art.reset()
@@ -67,7 +126,7 @@ function reset(){
   hint.className=''
   hint.innerHTML='Type to start <span>•</span> +4s per hit'
   nextBeat=0
-  drawStats();layout()
+  updateSpeaker();drawStats();layout()
 }
 function drawStats(){
   $('#count').textContent=answers.length
@@ -107,7 +166,7 @@ function loop(now){
 }
 function start(){
   if(mode!=='ready')return
-  started=performance.now();mode='live';refill()
+  started=performance.now();mode='live';updateSpeaker();refill()
   document.body.classList.add('playing')
   $('#switch').disabled=true;status('Press Enter')
   audio.pressure(1,false)
@@ -117,12 +176,15 @@ input.oninput=()=>{
   if(input.value.trim())start()
   audio.type()
 }
-document.addEventListener('pointerdown',audio.unlock)
-document.addEventListener('touchend',audio.unlock,{passive:true})
-document.addEventListener('click',audio.unlock)
+function enableOnInteraction(event){
+  if(!event.target.closest('#sound,dialog'))audio.unlock()
+}
+document.addEventListener('pointerdown',enableOnInteraction)
+document.addEventListener('touchend',enableOnInteraction,{passive:true})
+document.addEventListener('click',enableOnInteraction)
 $('#sound').onpointerdown=e=>e.preventDefault()
 document.addEventListener('keydown',e=>{
-  audio.unlock()
+  enableOnInteraction(e)
   if(mode==='over'&&!dialog.open&&e.key==='Enter'&&!e.repeat&&document.activeElement===document.body&&!$('#results').hidden){e.preventDefault();$('#retry').click();return}
   if(!dialog.open&&mode!=='over'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.length===1&&e.key!==' ')focus()
 })
@@ -231,7 +293,7 @@ function archive(){
 }
 $('#stats').onclick=$('.printer').onclick=archive
 function finish(){
-  mode='over';audio.collapse();clearTimeout(feedback);drawStats()
+  mode='over';updateSpeaker();audio.collapse();clearTimeout(feedback);drawStats()
   input.blur();input.disabled=true
   $('#display').textContent='Drained.'
   const time=+elapsed.toFixed(1),score=answers.length

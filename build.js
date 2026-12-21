@@ -12,12 +12,16 @@ const result = await build({
 const data = (mime, path) =>
   'data:' + mime + ';base64,' + readFileSync('public/' + path).toString('base64')
 
-const css = readFileSync('public/style.css', 'utf8').replace(
-  /url\((fonts\/[^)]+)\)/g,
-  (_, path) => 'url(' + data('font/woff2', path) + ')',
-)
+const css = readFileSync('public/style.css', 'utf8')
+  .replace('url(press.svg)', () => 'url(' + data('image/svg+xml', 'press.svg') + ')')
+  .replace(
+    /url\((fonts\/[^)]+)\)/g,
+    (_, path) => 'url(' + data('font/woff2', path) + ')',
+  )
 
 const license = [
+  'fonts/anton-LICENSE',
+  'fonts/space-grotesk-LICENSE',
   'countries-LICENSE',
   'fonts/inter-LICENSE',
   'fonts/ibm-plex-mono-LICENSE',

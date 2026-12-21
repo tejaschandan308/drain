@@ -8,6 +8,7 @@ Run `npm start` with Python 3 installed and open `http://localhost:3000`. The ga
 
 - Opens directly on **Round 1 of Today's Daily Vise** across **6 categories** (*World Countries*, *World Capitals*, *Best Picture*, *Periodic Elements*, *U.S. States*, *Animals*).
 - Each round clamps **one tighter rule** onto the category (averaging 3+ thematic trivia rules per game alongside crisp letter/length constraints).
+- The illustrated presses and electric core respond to typing and guesses. The landscape is rendered separately so the game only animates the chamber during play.
 - The jaws move inward with each rule. The count matches the share card and includes previously used entries that still fit the rules. The change shows how many entries the new rule removed.
 - Use ↑ and ↓ to browse suggestions, Enter or Tab to fill the field, then Enter to guess. Escape closes the suggestions. A tap fills the field without submitting.
 - Sound starts off and the speaker button saves your preference. The game follows the system’s reduced motion setting, including changes during a run.
@@ -27,7 +28,7 @@ Duel links (`#duel=2-<cat>-<seed>-<cleared>-<livesLeft>-<hintsUsed>-<handle>`) o
 - `node scripts/build-geo.js` — regenerates `public/datasets/geo-data.js` from `world-countries` (including Unicode flags, major official languages, and Euro currency).
 - `npm test` — verifies all 6 datasets, aliases, release years, country traits, **965 generated Vises**, autocomplete, hints, v2 duel codec, and full Playwright desktop E2E flow.
 - `node audio-test.js` — checks all 31 procedural Foley audio cue envelopes and runtime playback.
-- `node mobile-test.js` — checks mobile touch layout (`390×844` and `390×373` plus `320×340` with simulated keyboard, reduced motion, hints and suggestions), header bounds, results, and standalone `VISE.html`.
+- `node mobile-test.js` — checks touch play, including a simulated visual viewport resize, steady text sizes down to `320×300`, reduced motion, suggestions, hints, results, and standalone `VISE.html`.
 - `node preview.js` — captures desktop and mobile screenshots into `scratch/`.
 
 ## Deployment

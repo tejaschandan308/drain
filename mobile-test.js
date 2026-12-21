@@ -44,12 +44,19 @@ try {
   await p.waitForTimeout(500)
   await shot('mobile-round4')
 
+  const typeSizes = () => p.evaluate(() =>
+    ['.rule-label','#answer-input','#enter'].map(sel => getComputedStyle(document.querySelector(sel)).fontSize),
+  )
+  const regularType = await typeSizes()
+  assert.ok(regularType.every(size => parseFloat(size) >= 16))
   // Simulate mobile keyboard open (390x373): verify zero scroll jump, upward autocomplete, unclipped Guess & Give up
   await p.tap('#answer-input')
   await p.setViewportSize({width: 390, height: 373})
   await p.waitForTimeout(160)
   await p.fill('#answer-input', 'a')
   await p.waitForSelector('#ac-list:not([hidden]) .ac-item')
+  assert.deepEqual(await typeSizes(), regularType, 'Opening the keyboard must not shrink type')
+  assert.ok((await p.locator('.well').boundingBox()).height >= 48)
   const scrollY = await p.evaluate(() => window.scrollY)
   assert.equal(scrollY, 0, 'Play screen must not scroll vertically when keyboard opens')
   const acBox = await p.locator('#ac-list').boundingBox()
@@ -71,6 +78,7 @@ try {
   const assertFits = async (width, height) => {
     await p.setViewportSize({width, height})
     await p.waitForFunction(h => document.body.offsetHeight === h, height)
+    assert.deepEqual(await typeSizes(), regularType)
     const clipped = await p.evaluate(() => {
       const box = sel => document.querySelector(sel).getBoundingClientRect()
       const rules = box('.rules-scroll')
@@ -96,12 +104,33 @@ try {
       assert.equal(await p.evaluate(() => document.getAnimations().length), 0)
     }
     if (r === 5) {
+      // Safari can resize only the visual viewport while the page remains tall.
+      await p.tap('#answer-input')
+      await p.evaluate(() => {
+        Object.defineProperty(visualViewport, 'height', {configurable: true, value: 373})
+        visualViewport.dispatchEvent(new Event('resize'))
+      })
+      assert.equal(await p.evaluate(() => innerHeight), 844)
+      assert.deepEqual(await typeSizes(), regularType)
+      assert.ok((await p.locator('#guess-form').boundingBox()).y < 320)
+      assert.ok(await p.locator('.rules-scroll').evaluate(el => el.scrollHeight <= el.clientHeight))
+      await p.evaluate(() => {
+        delete visualViewport.height
+        visualViewport.dispatchEvent(new Event('resize'))
+      })
       await p.tap('#hint-btn')
       await p.fill('#answer-input', 'a')
       await p.keyboard.press('ArrowUp')
       await assertFits(390, 373)
       await shot('mobile-round6-suggestions')
       await assertFits(320, 340)
+      await assertFits(320, 300)
+      await assertFits(390, 373)
+      // With reduced motion enabled the live canvas should stay completely still.
+      const field = () => p.locator('#energy').evaluate(canvas => canvas.toDataURL())
+      const still = await field()
+      await p.waitForTimeout(120)
+      assert.ok(await field() === still, 'Core is animating despite reduced motion')
       await p.keyboard.press('Escape')
       await p.fill('#answer-input', 'zzqzx')
       await p.keyboard.press('Enter')

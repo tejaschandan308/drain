@@ -3,22 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#F2F6FD">
+<meta name="theme-color" content="#100c29">
 <title>THE VISE — Daily constraint trivia</title>
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/ibm-plex-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="is-play">
+<div id="scenery" aria-hidden="true"><canvas id="sky"></canvas></div>
 <div id="alarm" aria-hidden="true"></div>
 <header>
   <button id="brand" class="brand" aria-label="THE VISE">
-    <svg id="logo" viewBox="0 0 186 42" role="img" aria-label="THE VISE" xmlns="http://www.w3.org/2000/svg">
-      <text x="6" y="34" font-family="Inter, system-ui, sans-serif" font-weight="900" font-size="30" letter-spacing="-0.8" fill="#1B4AC7" stroke="#1B4AC7" stroke-width="8" stroke-linejoin="round" paint-order="stroke fill">THE VISE</text>
-      <text x="6" y="30" font-family="Inter, system-ui, sans-serif" font-weight="900" font-size="30" letter-spacing="-0.8" fill="#FFFFFF" stroke="#2F6BFF" stroke-width="7.5" stroke-linejoin="round" paint-order="stroke fill">THE VISE</text>
-      <path d="M167 4l2.2 5.8L175 12l-5.8 2.2L167 20l-2.2-5.8L159 12l5.8-2.2z" fill="#FFB020" stroke="#D98E0B" stroke-width="1.4" stroke-linejoin="round"/>
-    </svg>
+    <span id="logo" aria-hidden="true"><small>THE</small> <b>VISE</b></span>
   </button>
   <button id="mode-btn" class="mode-btn daily" aria-haspopup="dialog" aria-label="Switch mode or category">Daily #1 ▾</button>
   <nav>
@@ -37,21 +34,22 @@
     </div>
 
     <div class="play-top">
+      <span id="round-title" class="round-title"></span>
       <div class="round-rail" id="round-rail" role="img" aria-label="Round progress"></div>
       <div class="lives" id="lives" role="img" aria-label="3 lives remaining"></div>
     </div>
 
+    <h1 id="pool-noun" class="pool-noun"></h1>
     <div id="chamber" class="chamber" role="group" aria-label="Rule fit count">
-      <div class="rail-track" aria-hidden="true"></div>
-      <div class="ruler-ticks" aria-hidden="true"></div>
-      <div class="jaw jaw-left" aria-hidden="true"><span class="jaw-arrow">→</span></div>
+      <canvas id="energy" aria-hidden="true"></canvas>
+      <div class="jaw jaw-left" aria-hidden="true"><i></i></div>
+      <div class="jaw jaw-right" aria-hidden="true"><i></i></div>
       <div class="chamber-core" aria-hidden="true">
-        <div id="pool-noun" class="pool-noun"></div>
-        <div class="pool-line"><span id="pool-readout" class="pool-num"></span> fit</div>
-        <div id="pool-delta" class="pool-delta"></div>
+        <span id="pool-readout" class="pool-num"></span>
+        <span class="fit-label">Answers fit</span>
+        <span id="pool-delta" class="pool-delta"></span>
       </div>
       <span id="pool-summary" class="sr-only" role="status" aria-atomic="true"></span>
-      <div class="jaw jaw-right" aria-hidden="true"><span class="jaw-arrow">←</span></div>
     </div>
 
     <div class="rules-scroll">
@@ -91,7 +89,7 @@
             >
             <span id="len-badge" class="len-badge" hidden>0 letters</span>
           </div>
-          <button id="enter" type="submit" class="btn primary guess-btn">GUESS</button>
+          <button id="enter" type="submit" class="btn primary guess-btn">Guess <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
         </form>
       </div>
 

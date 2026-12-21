@@ -1,12 +1,6 @@
 <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
-  <rect x="2" y="4" width="60" height="58" rx="16" fill="#1B4AC7"/>
-  <rect x="2" y="2" width="60" height="56" rx="16" fill="#2F6BFF"/>
-  <rect x="8" y="9" width="48" height="42" rx="11" fill="#FFFFFF"/>
-  <rect x="13" y="28" width="38" height="4" rx="2" fill="#DCE5F4"/>
-  <rect x="13" y="15" width="14" height="30" rx="6" fill="#D63344"/>
-  <rect x="13" y="14" width="14" height="27" rx="6" fill="#FF4D5A"/>
-  <rect x="16" y="17" width="4" height="16" rx="2" fill="#FF8C96" opacity="0.7"/>
-  <rect x="37" y="15" width="14" height="30" rx="6" fill="#D63344"/>
-  <rect x="37" y="14" width="14" height="27" rx="6" fill="#FF4D5A"/>
-  <rect x="40" y="17" width="4" height="16" rx="2" fill="#FF8C96" opacity="0.7"/>
+ <rect width="64" height="64" rx="14" fill="#1b1245"/>
+ <path d="M3 12h17l-2 34h3l14-34h16L28 55H10Z" fill="#ff9b1c"/>
+ <path d="M4 8h17l-2 34h3L36 8h16L29 51H11Z" fill="#ffdc43"/>
+ <path d="M49 24l3 10 9 3-9 3-3 10-3-10-9-3 9-3Z" fill="#69fffe"/>
 </svg>

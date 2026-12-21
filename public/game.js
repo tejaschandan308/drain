@@ -16,6 +16,7 @@ import {
 } from './vise.js'
 import {caption, linkFor, offline, plot, png} from './ticket.js'
 import * as audio from './audio.js'
+import {createStage} from './stage.js'
 
 const $ = s => document.querySelector(s)
 const MAX_LIVES = 3
@@ -102,6 +103,7 @@ document.addEventListener('touchend', enableOnInteraction, {passive: true})
 document.addEventListener('click', enableOnInteraction)
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const stage = createStage($('#sky'), $('#energy'), reduced)
 const animate = (el, frames, ms) => {
   if (!reduced.matches && el) el.animate(frames, {duration: ms, easing: 'ease-out'})
 }
@@ -181,7 +183,7 @@ function updateModeButton() {
     btn.textContent = `Daily #${daily.dayNum} ▾`
     btn.className = 'mode-btn daily'
   } else {
-    btn.textContent = `Practice · ${CATEGORIES[activeCatIdx]?.short || ''} ▾`
+    btn.textContent = 'Practice ▾'
     btn.className = 'mode-btn'
   }
 }
@@ -190,6 +192,7 @@ function setFeedback(text, kind = '') {
   const el = $('#feedback')
   el.textContent = text
   el.className = 'feedback' + (kind ? ' ' + kind : '')
+  if (kind === 'ok' || kind === 'bad') stage.pulse(kind)
 }
 
 // Use the same rule-only counts as the receipt. Never pass names to the meter.
@@ -203,7 +206,11 @@ function renderClamp(idx) {
   const travel = 0.6 * idx / (jaws.length - 1) + 0.4 * (1 - count / jaws[0].poolCount)
   chamber.classList.remove('crushed', 'recoil', 'slam')
   chamber.style.setProperty('--travel', travel.toFixed(4))
+  stage.setRound(idx)
+  $('#play').dataset.round = idx + 1
+  $('#round-title').innerHTML = `Round <b>${idx + 1}</b><span>/6</span>`
   $('#pool-noun').textContent = category.title
+  $('#pool-delta').dataset.change = idx ? `−${lost}` : ''
   $('#pool-delta').textContent = idx ? `−${lost} this round` : 'Round 1 of 6'
   $('#pool-summary').textContent = `${category.title}, round ${idx + 1} of 6. ${count} fit.` +
     (idx ? ` ${lost} fewer. New rule: ${jaws[idx].rule.label}.` : '')
@@ -231,8 +238,11 @@ reduced.addEventListener('change', () => {
   ticketEl.style.transform = ''
 })
 
-const HEART_ALIVE = `<svg class="heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.3s-7.4-4.7-9.6-9.1C.8 9 2.3 4.8 6.4 4.1c2.1-.4 4 .6 5.6 2.5 1.6-1.9 3.5-2.9 5.6-2.5 4.1.7 5.6 4.9 4 8.1-2.2 4.4-9.6 9.1-9.6 9.1z" fill="#FF4D5A" stroke="#C9293A" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.8 7.5c.8-1 2-1.4 3.1-1.1" fill="none" stroke="#FFC4C9" stroke-width="1.8" stroke-linecap="round"/></svg>`
-const HEART_LOST = `<svg class="heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.3s-7.4-4.7-9.6-9.1C.8 9 2.3 4.8 6.4 4.1c2.1-.4 4 .6 5.6 2.5 1.6-1.9 3.5-2.9 5.6-2.5 4.1.7 5.6 4.9 4 8.1-2.2 4.4-9.6 9.1-9.6 9.1z" fill="#FFF0F2" stroke="#F08A95" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 6.8l-1.5 3.6 2.4 2.2-1.6 3.9" fill="none" stroke="#E06371" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+const HEART = `<svg class="heart-svg" viewBox="0 0 22 20" aria-hidden="true">
+  <path fill="currentColor" d="M3 2h6v2h4V2h6v2h2v8h-2v2h-2v2h-3v2h-2v2h-2v-2H8v-2H5v-2H3v-2H1V4h2z"/>
+  <path fill="#ffe4f1" d="M4 4h4v2H6v2H4Z"/>
+  <path fill="#490f41" opacity=".42" d="M19 5h2v7h-2v2h-2v2h-3v2h-2v2h-2v-2H8v-2H6v-2h4v2h2v-2h3v-2h2v-2h2Z"/>
+</svg>`
 
 function renderLives(popIndex = -1) {
   const el = $('#lives')
@@ -242,7 +252,7 @@ function renderLives(popIndex = -1) {
     const span = document.createElement('span')
     const alive = i < livesLeft
     span.className = 'life-dot' + (alive ? '' : ' lost') + (i === popIndex ? ' pop' : '')
-    span.innerHTML = alive ? HEART_ALIVE : HEART_LOST
+    span.innerHTML = HEART
     el.append(span)
   }
 }
@@ -294,33 +304,6 @@ function updateRivalBar() {
   }
 }
 
-function ruleIcon(rule, catId) {
-  const id = rule.id || ''
-  if (id.startsWith('no-')) return '🚫'
-  if (id.startsWith('has-')) return '🔤'
-  if (id.startsWith('len-')) return '📏'
-  if (id.startsWith('start-')) return '🅰️'
-  if (id.startsWith('end-')) return '🔚'
-  if (id === 'double') return '👯'
-  if (id === 'one-word' || id.startsWith('w-') || id === 'st-1w' || id === 'st-2w') return '✏️'
-  if (id.startsWith('reg-') || id === 'st-west' || id === 'st-midwest' || id === 'st-ne') return '🌍'
-  if (id === 'landlocked' || id === 'cap-ll' || id === 'st-ll') return '⛰️'
-  if (id === 'coastal' || id === 'cap-coast' || id === 'st-coast' || id.startsWith('st-atlantic') || id.startsWith('st-gulf') || id.startsWith('st-pacific')) return '🌊'
-  if (id === 'island') return '🏝️'
-  if (id === 'borders-3' || id === 'st-canada') return '🗺️'
-  if (id.startsWith('hemi-')) return '🧭'
-  if (id.startsWith('lang-')) return '💬'
-  if (id === 'euro') return '💶'
-  if (id === 'match-letter' || id === 'diff-letter') return '🔗'
-  if (id.startsWith('yr-')) return '🎬'
-  if (id.startsWith('the-')) return '🎞️'
-  if (id.startsWith('el-')) return '⚗️'
-  if (id.startsWith('st-wmiss') || id.startsWith('st-emiss')) return '🛶'
-  if (id === 'st-orig') return '⭐'
-  if (catId === 'animals') return '🐾'
-  return '🎯'
-}
-
 // Render ONLY filter rules (jaws[1..roundIdx]) — no redundant base category card!
 function renderRules({revealNew = true} = {}) {
   const guide = $('#passive-guide')
@@ -328,20 +311,18 @@ function renderRules({revealNew = true} = {}) {
   list.replaceChildren()
   if (roundIdx === 0) {
     guide.hidden = false
-    const noun = activeVise.category.plural.replace(/s$/, '')
-    const singular = activeVise.category.id === 'countries' ? 'country' : activeVise.category.id === 'films' ? 'movie' : noun
-    guide.innerHTML = `Pick any ${singular} to start. Each round adds one tighter rule — <strong>3 lives</strong>, no repeats.`
+    guide.innerHTML = `<strong>${activeVise.category.baseLabel}</strong><span>Each round adds a rule. No repeats.</span>`
     return
   }
   guide.hidden = true
   for (let i = 1; i <= roundIdx; i++) {
     const jaw = activeVise.jaws[i]
     const plate = document.createElement('div')
-    plate.className = `rule-plate tone-${(i - 1) % 4}`
+    plate.className = 'rule-plate'
     plate.dataset.jawIdx = i
     if (revealNew && i === roundIdx) plate.classList.add('is-new')
     plate.innerHTML = `
-      <span class="rule-ico" aria-hidden="true">${ruleIcon(jaw.rule, activeVise.category.id)}</span>
+      <span class="rule-ico" aria-hidden="true">0${i}</span>
       <div class="rule-body">
         <div class="rule-label">${jaw.rule.label}</div>
         <div class="rule-reason" hidden></div>
@@ -498,7 +479,12 @@ function highlightAcRow() {
     el.setAttribute('aria-selected', String(selected))
     if (selected) {
       $('#answer-input').setAttribute('aria-activedescendant', el.id)
-      el.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'})
+      // Keep scrolling local. scrollIntoView can also pan Safari's game viewport.
+      const rail = el.parentElement
+      const bounds = rail.getBoundingClientRect()
+      const item = el.getBoundingClientRect()
+      if (item.left < bounds.left) rail.scrollLeft += item.left - bounds.left
+      else if (item.right > bounds.right) rail.scrollLeft += item.right - bounds.right
     }
   })
 }
@@ -560,7 +546,7 @@ function openRound(idx) {
   renderUsedStrip()
   updateLenBadge()
   updateHintUI()
-  setFeedback(roundIdx === 0 ? 'Type or pick from the list' : 'Match all rules · No repeats')
+  setFeedback(roundIdx === 0 ? '' : 'Match all rules · No repeats')
   if (idx > 0 || !isCoarse()) focusInput()
 }
 
@@ -577,6 +563,7 @@ $('#answer-input').oninput = e => {
   audio.unlock({prime: false})
   updateLenBadge()
   if (e.isComposing) return closeAutocomplete()
+  if (e.target.value) stage.type()
   if ($('#feedback').matches('.bad, .warn')) {
     clearPlateFeedback()
     setFeedback('Type or pick from the list')
@@ -612,6 +599,7 @@ function flashWell(kind) {
   clearTimeout(flashTimer)
   well.classList.remove('flash-bad', 'flash-warn', 'flash-ok')
   if (!kind) return
+  if (kind === 'warn') stage.pulse('warn')
   well.classList.add('flash-' + kind)
   flashTimer = setTimeout(() => well.classList.remove('flash-' + kind), 440)
 }
@@ -818,6 +806,7 @@ $('#giveup-btn').onclick = () => {
   resetGiveUpBtn()
   closeAutocomplete()
   audio.crush()
+  stage.pulse('bad')
   $('#answer-input').disabled = true
   $('#enter').disabled = true
   $('#chamber').classList.add('crushed')

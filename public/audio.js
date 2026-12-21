@@ -35,7 +35,13 @@ export function mute(value){
 function blocked(){
   window.dispatchEvent(new Event('soundblocked'))
 }
-export function unlock(){
+// The first attempt may be rejected before Safari accepts the touch.
+// Retry inside the next gesture rather than waiting for a page reload.
+window.addEventListener('soundblocked',()=>{
+  started=false
+  protectedUntil=0
+})
+export function unlock({prime=true}={}){
   if(muted)return
   const fresh=!started
   started=true
@@ -57,7 +63,7 @@ export function unlock(){
     if(!fallback&&context.state!=='running')context.resume().catch(blocked)
   }
   // Prime playback with one soft latch on the first gesture only.
-  if(fresh)play('relay')
+  if(fresh&&prime)play('relay')
 }
 function play(name){
   if(muted||document.hidden)return
@@ -85,9 +91,13 @@ function play(name){
   source.onended=()=>{if(voice?.source===source)voice=null}
   source.start()
 }
+export function prepareRound(){
+  silence()
+  unlock({prime:false})
+  play('relay')
+}
 export function test(){
-  started=true
-  unlock()
+  unlock({prime:false})
   return play('test')
 }
 export const relay=()=>play('relay')
@@ -97,4 +107,4 @@ export const surge=clutch=>play(clutch?'save':'hit')
 export const collapse=()=>play('empty')
 export const print=()=>play('print')
 export const tear=()=>play('tear')
-document.addEventListener('visibilitychange',()=>{if(document.hidden)silence()})
+document.addEventListener('visibilitychange',()=>{if(document.hidden){silence();started=false}})

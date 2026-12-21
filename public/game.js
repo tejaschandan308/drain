@@ -172,7 +172,9 @@ input.oninput=()=>{
   if(input.value.trim())start()
 }
 function enableOnInteraction(event){
-  if(!event.target.closest('#sound,dialog'))audio.unlock()
+  // A touch pointerdown precedes Safari's activation. Use touchend or click.
+  if(event.type==='pointerdown'&&event.pointerType==='touch')return
+  if(!event.target.closest('#sound,dialog,#prev,#next,#retry'))audio.unlock()
 }
 document.addEventListener('pointerdown',enableOnInteraction)
 document.addEventListener('touchend',enableOnInteraction,{passive:true})
@@ -191,6 +193,7 @@ form.onsubmit=e=>{
   focus()
   const raw=input.value.trim()
   if(!raw)return
+  audio.unlock({prime:false})
   start();update(performance.now())
   if(mode!=='live')return
   const name=find(raw)
@@ -244,7 +247,7 @@ function selectPrompt(i){
   if(mode==='live')return
   index=i;target=null
   if(location.hash&&!offline)window.history.replaceState(null,'',location.href.split('#')[0])
-  audio.relay();reset()
+  audio.prepareRound();reset()
 }
 $('#switch').onclick=choose
 $('#prev').onclick=()=>selectPrompt((index+prompts.length-1)%prompts.length)
@@ -328,7 +331,7 @@ $('#flip').onclick=()=>{
   flip($('#back').hidden)
   animate(ticket,[{transform:'rotateY(-86deg)'},{transform:'rotateY(0deg)'}],240)
 }
-$('#retry').onclick=()=>{audio.relay();reset();focus()}
+$('#retry').onclick=()=>{audio.prepareRound();reset();focus()}
 $('#another').onclick=choose
 function notice(message){
   clearTimeout(noticeTimer)

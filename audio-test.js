@@ -1,40 +1,64 @@
+import {existsSync} from 'node:fs'
 import assert from 'node:assert/strict'
-import {render,rate} from './public/cues.js'
 import {chromium} from 'playwright'
+import {render, rate} from './public/cues.js'
+import {createVise, dailyMeta} from './public/vise.js'
 
-for(const name of ['relay','test','hit','save','miss','repeat','heart','empty','print','tear']){
-  const data=render(name)
-  assert.deepEqual(data,render(name))
-  assert.ok(Math.max(...data.map(Math.abs))<.31)
-  assert.ok(Math.abs(data[0])+Math.abs(data.at(-1))<.00001)
-  assert.ok(data.length<rate*.6)
+const cueNames = [
+  'relay', 'test', 'clamp', 'stamp0', 'stamp1', 'stamp2', 'stamp3', 'stamp4', 'stamp5',
+  'clear', 'victory', 'reject', 'unknown', 'heart', 'crush', 'print', 'tear',
+]
+
+for (const name of cueNames) {
+  const data = render(name)
+  assert.deepEqual(data, render(name), `Cue ${name} not deterministic`)
+  assert.ok(Math.max(...data.map(Math.abs)) < 0.35, `Cue ${name} peak too high`)
+  assert.ok(Math.abs(data[0]) + Math.abs(data.at(-1)) < 0.00001, `Cue ${name} click at boundary`)
+  assert.ok(data.length < rate * 0.65, `Cue ${name} too long`)
 }
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium'})
-try{
-  const page=await browser.newPage()
-  const errors=[]
-  page.on('pageerror',e=>errors.push(e.message))
-  await page.addInitScript(()=>{
-    const start=AudioBufferSourceNode.prototype.start
-    window.cues=[]
-    AudioBufferSourceNode.prototype.start=function(...args){
-      window.cues.push(Math.round(this.buffer.duration*1000))
-      return start.apply(this,args)
+console.log('✓ All', cueNames.length, 'audio cue envelopes passed')
+
+const execPath = ['/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find(existsSync)
+const browser = await chromium.launch({executablePath: execPath, args: ['--no-sandbox']})
+try {
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.cues = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      window.cues.push(Math.round(this.buffer.duration * 1000))
+      return start.apply(this, args)
     }
   })
-  await page.goto(process.env.DRAIN_URL||'http://localhost:3000/')
-  await page.click('#switch')
-  await page.locator('.option').first().click()
-  await page.evaluate(()=>window.cues=[])
-  await page.keyboard.type('Paris')
-  await page.waitForTimeout(1200)
-  assert.deepEqual(await page.evaluate(()=>window.cues),[])
-  for(const word of ['','Paris','xyz','London']){
-    if(word)await page.fill('input',word)
-    await page.keyboard.press('Enter')
-  }
-  assert.deepEqual(await page.evaluate(()=>window.cues.slice(0,4)),[337,138,160,337])
-  await page.waitForFunction(()=>window.cues.includes(277))
-  assert.deepEqual(errors,[])
-  console.log('Passed quiet typing, consistent hit, repeat, miss and low-time cues.')
-}finally{await browser.close()}
+  await page.goto(process.env.VISE_URL || 'http://localhost:3000/')
+  const meta = dailyMeta()
+  const v = createVise(meta.categoryIdx, meta.seed)
+  await page.click('#start-btn')
+  await page.waitForSelector('#answer-input')
+  await page.evaluate(() => (window.cues = []))
+  // Typing should be silent
+  await page.keyboard.type('Test')
+  await page.waitForTimeout(300)
+  assert.deepEqual(await page.evaluate(() => window.cues), [], 'Typing should be silent')
+
+  // Unknown cue plays
+  await page.fill('#answer-input', 'zzqzx')
+  await page.click('#enter')
+  await page.waitForTimeout(120)
+  assert.ok((await page.evaluate(() => window.cues.length)) >= 1, 'Unknown cue should play')
+
+  // Valid answer triggers stamp + clear cues
+  await page.evaluate(() => (window.cues = []))
+  await page.fill('#answer-input', v.jaws[0].survivors[0].name)
+  await page.click('#enter')
+  await page.waitForSelector('#cleared-panel:not([hidden])')
+  const cuesAfterHit = await page.evaluate(() => window.cues)
+  assert.ok(cuesAfterHit.length >= 2, 'Expected stamp + clear cues, got ' + cuesAfterHit)
+
+  assert.deepEqual(errors, [])
+  console.log('✓ Runtime audio test passed (silent typing, unknown, stamp, clear)')
+} finally {
+  await browser.close()
+}

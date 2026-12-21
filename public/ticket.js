@@ -1,107 +1,228 @@
-document.fonts.load('168px Anton');document.fonts.load('46px Plex')
 import qr from './qr.js'
-import {prompts} from './data.js'
-const $=s=>document.querySelector(s)
-const logo=new Image()
-logo.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent($('#logo').outerHTML)
-export const offline=!/^https?:$/.test(location.protocol)
-export function linkFor(run){
-  if(offline)return 'DRAIN-'+run.index+'-'+run.answers.length+'-'+Math.round(run.time*10)
-  return location.href.split('#')[0]+'#duel='+run.index+'-'+run.answers.length+'-'+Math.round(run.time*10)
+import {CATEGORIES, encodeDuel, sanitizeHandle} from './vise.js'
+
+document.fonts.load('132px Anton')
+document.fonts.load('36px Plex')
+
+export const offline = !/^https?:$/.test(location.protocol)
+
+export function linkFor(run) {
+  const code = encodeDuel(run, offline)
+  if (offline) return code
+  return location.href.split('#')[0] + code
 }
-export function caption(run){
-  return (run.daily?'Daily #'+run.daily:'Practice')+' / '+prompts[run.index][0]
+
+export function caption(run) {
+  const title = CATEGORIES[run.categoryIdx]?.title || run.categoryTitle || 'THE VISE'
+  return (run.daily ? `DAILY #${run.daily}` : `PRACTICE · ${run.seed}`) + ' · ' + title.toUpperCase()
 }
-export function plot(canvas,run){
-  const p=canvas.getContext('2d')
-  const {time,answers,closest,peak,samples}=run
-  const ink='#251f1a'
-  p.fillStyle='#fff6e6';p.fillRect(0,0,840,1170)
-  p.fillStyle=p.strokeStyle=ink
-  p.textAlign='center'
-  function write(text,x,y,font,width=745){
-    p.font=font
-    p.fillText(text,x,y,width)
+
+export function plot(canvas, run) {
+  const p = canvas.getContext('2d')
+  const W = 840
+  const H = 1180
+  const ink = '#1b1a17'
+  const muted = '#5d5a52'
+  const accent = '#e04208'
+  const pass = '#138a4d'
+
+  p.fillStyle = '#f6f1e6'
+  p.fillRect(0, 0, W, H)
+
+  const write = (text, x, y, font, maxW = 736) => {
+    p.font = font
+    p.fillText(text, x, y, maxW)
   }
-  if(logo.naturalWidth)p.drawImage(logo,236,58,368,70)
-  else write('DRAIN',420,130,'900 90px Inter')
-  write(caption(run).toUpperCase(),420,194,'800 40px Inter')
-  const rule=y=>{
-    p.setLineDash([14,9]);p.lineWidth=3;p.beginPath();p.moveTo(53,y);p.lineTo(787,y);p.stroke();p.setLineDash([])
+
+  const rule = (y, dashed = true) => {
+    p.save()
+    p.strokeStyle = '#b9b2a2'
+    p.lineWidth = 3
+    if (dashed) p.setLineDash([12, 9])
+    p.beginPath()
+    p.moveTo(52, y)
+    p.lineTo(W - 52, y)
+    p.stroke()
+    p.restore()
   }
-  rule(231)
-  write(String(answers.length).padStart(2,'0')+' ANSWERS',420,397,'168px Anton',733)
-  rule(432)
-  const rows=[['SURVIVED',time.toFixed(1)+'s'],['PEAK DRAIN',peak+'×'],['CLOSEST SAVE',closest?Math.max(.1,closest.left).toFixed(1)+'s':'—']]
-  rows.forEach(([label,value],i)=>{
-    const y=497+i*88
-    p.textAlign='left';write(label,54,y,'46px Plex')
-    p.textAlign='right';write(value,782,y,'46px Plex')
-    rule(y+22)
+
+  // Brand mark ( opposing vise jaws + wordmark )
+  const mx = 266
+  p.fillStyle = ink
+  p.fillRect(mx, 56, 20, 48)
+  p.fillStyle = accent
+  p.fillRect(mx + 20, 56, 7, 48)
+  p.fillRect(mx + 39, 56, 7, 48)
+  p.fillStyle = ink
+  p.fillRect(mx + 46, 56, 20, 48)
+  p.textAlign = 'left'
+  write('THE VISE', mx + 82, 98, '62px Anton', 240)
+
+  // Subtitle caption
+  p.fillStyle = muted
+  p.textAlign = 'center'
+  write(caption(run), W / 2, 152, '500 28px Plex', 736)
+  rule(184)
+
+  // Hero outcome
+  p.fillStyle = ink
+  const headline = run.won ? '6 / 6 CLEARED' : `CRUSHED · JAW ${Math.min(6, run.cleared + 1)}`
+  write(headline, W / 2, 290, '116px Anton', 736)
+
+  // Angled ink stamp (Grade or Duel verdict), positioned cleanly below headline
+  const stampText = run.verdict ? run.verdict.toUpperCase() : run.grade
+  const stampColor = run.verdict === 'DUEL LOST' || !run.won ? '#c92a22' : accent
+  p.save()
+  p.translate(W / 2, 338)
+  p.rotate(-0.04)
+  p.fillStyle = '#f6f1e6'
+  p.fillRect(-138, -24, 276, 48)
+  p.strokeStyle = stampColor
+  p.fillStyle = stampColor
+  p.lineWidth = 4
+  p.strokeRect(-138, -24, 276, 48)
+  p.textAlign = 'center'
+  write(stampText, 0, 11, '800 30px Inter', 250)
+  p.restore()
+
+  rule(384)
+
+  // Core metric rows
+  const tightest = run.tightest != null ? `1 OF ${run.tightest}` : '—'
+  const cleanCount = run.jaws.filter(j => j.cleared && j.misses === 0).length
+  const rows = [
+    ['SCORE', `${run.score} / 600`],
+    ['TOTAL TIME', `${run.time.toFixed(1)}s`],
+    ['TIGHTEST JAW', tightest],
+    [run.daily ? 'DAILY STREAK' : 'CLEAN SHOTS', run.daily ? `${run.streak || 1} DAY${(run.streak || 1) === 1 ? '' : 'S'}` : `${cleanCount} / 6`],
+  ]
+
+  rows.forEach(([label, value], i) => {
+    const y = 432 + i * 52
+    p.fillStyle = muted
+    p.textAlign = 'left'
+    write(label, 56, y, '500 29px Plex', 360)
+    p.fillStyle = ink
+    p.textAlign = 'right'
+    write(value, W - 56, y, '500 31px Plex', 340)
   })
-  // Integrate the same accelerating drain used in play, between refill events.
-  const point=(t,s)=>[59+721*t/time,886-s*10]
-  p.lineWidth=2;p.beginPath();p.moveTo(59,723);p.lineTo(59,886);p.lineTo(783,886)
-  for(let i=0;i<=10;i++){
-    const x=59+i*72.1;p.moveTo(x,886);p.lineTo(x,897)
-  }
-  p.stroke();p.beginPath();p.moveTo(...point(0,15))
-  let t0=0,level=15
-  for(const [t,before,after] of [...samples,[time,0,0]]){
-    for(let k=1;k<8;k++){
-      const step=(t-t0)*k/8
-      p.lineTo(...point(t0+step,Math.max(0,level-step*(1+(2*t0+step)/100))))
+
+  rule(624)
+
+  // Narrowing Vise Jaw diagram (6 horizontal clamping bars)
+  p.fillStyle = muted
+  p.textAlign = 'left'
+  write('CLAMP PROFILE', 56, 658, '500 24px Plex', 400)
+  p.textAlign = 'right'
+  write('SURVIVORS', W - 56, 658, '500 24px Plex', 260)
+
+  const maxLog = Math.log(Math.max(2, run.pools[0] || 100))
+  const trackX = 112
+  const trackW = 556
+  const rowH = 34
+  const gap = 11
+
+  for (let i = 0; i < 6; i++) {
+    const y = 678 + i * (rowH + gap)
+    const count = run.pools[i] ?? 0
+    const cleared = i < run.cleared
+    const crushedHere = !run.won && i === run.cleared
+    const ratio = Math.max(0.08, Math.min(1, Math.log(Math.max(1, count)) / maxLog))
+    const openW = Math.round(trackW * ratio)
+    const jawW = Math.floor((trackW - openW) / 2)
+
+    // Jaw number
+    p.fillStyle = muted
+    p.textAlign = 'left'
+    write(`J${i + 1}`, 56, y + 25, '500 24px Plex', 50)
+
+    // Chamber well
+    p.fillStyle = '#e6dfd0'
+    p.fillRect(trackX, y, trackW, rowH)
+
+    // Left & right opposing jaws clamping inward
+    p.fillStyle = crushedHere ? '#c92a22' : ink
+    if (crushedHere) {
+      p.fillRect(trackX, y, trackW, rowH)
+    } else {
+      p.fillRect(trackX, y, Math.max(8, jawW), rowH)
+      p.fillRect(trackX + trackW - Math.max(8, jawW), y, Math.max(8, jawW), rowH)
+      // Orange leading clamp edge
+      p.fillStyle = cleared ? pass : accent
+      p.fillRect(trackX + Math.max(8, jawW) - 5, y, 5, rowH)
+      p.fillRect(trackX + trackW - Math.max(8, jawW), y, 5, rowH)
     }
-    p.lineTo(...point(t,before));p.lineTo(...point(t,after))
-    t0=t;level=after
+
+    // Center bar showing status
+    if (crushedHere) {
+      p.fillStyle = '#f6f1e6'
+      p.textAlign = 'center'
+      write('CRUSHED', trackX + trackW / 2, y + 24, '500 20px Plex', trackW)
+    }
+
+    // Pool count + mark
+    p.fillStyle = crushedHere ? '#c92a22' : cleared ? ink : '#9b9587'
+    p.textAlign = 'right'
+    const mark = cleared ? '✓' : crushedHere ? '✗' : '·'
+    write(`${String(count).padStart(3, ' ')} ${mark}`, W - 56, y + 25, '500 26px Plex', 110)
   }
-  p.lineJoin='round';p.lineWidth=6;p.stroke()
-  p.textAlign='left'
-  p.save();p.translate(75,1020);p.transform(1,0,-.18,1,0,0)
-  write(run.verdict||'Beat that.',0,0,'900 83px Inter',430);p.restore()
-  write(offline?linkFor(run):'SCAN TO PLAY  →',78,1090,'32px Plex',420)
-  const code=qr(0,'M');code.addData(linkFor(run));code.make()
-  const n=code.getModuleCount(),size=Math.floor(211/(n+8))
-  const x0=671-Math.floor(n*size/2),y0=1016-Math.floor(n*size/2)
-  for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(code.isDark(i,j))p.fillRect(x0+j*size,y0+i*size,size,size)
-  if(run.record){
-    p.save();p.translate(580,404);p.rotate(-.13);p.strokeStyle=p.fillStyle='#bd2d0b'
-    p.lineWidth=5;p.strokeRect(-170,-29,340,58);p.textAlign='center'
-    write('PERSONAL BEST',0,15,'900 40px Inter',320);p.restore()
+
+  rule(960)
+
+  // Bottom callout + QR code
+  const handle = sanitizeHandle(run.handle)
+  const tagline = run.verdict
+    ? (run.verdict === 'DUEL WON' ? 'Rematch?' : run.verdict === 'DEAD HEAT' ? 'Run it back.' : 'Try again.')
+    : handle ? `Beat ${handle}.` : 'Beat that.'
+
+  p.fillStyle = ink
+  p.textAlign = 'left'
+  write(tagline, 58, 1054, '800 66px Inter', 480)
+  p.fillStyle = muted
+  write(offline ? linkFor(run) : 'SCAN TO PLAY THIS EXACT VISE →', 60, 1104, '500 22px Plex', 490)
+
+  // QR code (bottom right)
+  const code = qr(0, 'M')
+  code.addData(linkFor(run))
+  code.make()
+  const n = code.getModuleCount()
+  const size = Math.floor(178 / n)
+  const qrTotal = n * size
+  const x0 = W - 56 - qrTotal
+  const y0 = 1068 - Math.floor(qrTotal / 2)
+  p.fillStyle = ink
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      if (code.isDark(i, j)) p.fillRect(x0 + j * size, y0 + i * size, size, size)
+    }
   }
-  const shade=p.createLinearGradient(0,0,840,0)
-  for(const [o,color] of [[0,'#9246001c'],[.12,'#fff2'],[.48,'#c27b2205'],[.9,'#fff3'],[1,'#69411422']])shade.addColorStop(o,color)
-  p.fillStyle=shade;p.fillRect(0,0,840,1170)
-  const data=p.getImageData(0,0,840,1170)
-  for(let i=0;i<data.data.length;i+=4){
-    const v=(Math.random()-.5)*18
-    for(let j=0;j<3;j++)data.data[i+j]+=v
+
+  // Subtle vertical thermal roll shading & gentle grain
+  const shade = p.createLinearGradient(0, 0, W, 0)
+  shade.addColorStop(0, '#5a3d1a14')
+  shade.addColorStop(0.08, '#ffffff14')
+  shade.addColorStop(0.5, '#00000000')
+  shade.addColorStop(0.92, '#ffffff10')
+  shade.addColorStop(1, '#4a301418')
+  p.fillStyle = shade
+  p.fillRect(0, 0, W, H)
+
+  const img = p.getImageData(0, 0, W, H)
+  const d = img.data
+  for (let i = 0; i < d.length; i += 4) {
+    const v = ((i * 2654435761) >>> 24) % 9 - 4 // deterministic light paper texture
+    d[i] += v
+    d[i + 1] += v
+    d[i + 2] += v
   }
-  p.putImageData(data,0,0)
-  canvas.setAttribute('aria-label',caption(run)+', '+answers.length+' answers, '+rows.flat().join(' '))
+  p.putImageData(img, 0, 0)
+
+  canvas.setAttribute(
+    'aria-label',
+    `${caption(run)}: ${headline}, score ${run.score} of 600, grade ${run.grade}, time ${run.time.toFixed(1)} seconds`,
+  )
 }
-export function reverse(run){
-  const [,list,,common]=prompts[run.index]
-  const misses=[...new Set([...common.split('|'),...list.map(([s])=>s)])].filter(s=>!run.answers.includes(s)).slice(0,4)
-  const node=$('#back')
-  node.replaceChildren()
-  function add(tag,text,style=''){
-    const entry=document.createElement(tag)
-    entry.textContent=text;entry.className=style;node.append(entry)
-  }
-  add('h3','Your chain · '+run.answers.length)
-  add('p',run.answers.join(' → ')||'A moment of silence.')
-  if(run.closest){
-    add('h3','Closest save')
-    add('p',run.closest.name+' with '+Math.max(.1,run.closest.left).toFixed(1)+'s left')
-  }
-  if(run.partial)add('p','“'+run.partial+'…” died mid-keystroke.')
-  if(misses.length){
-    add('h3','You forgot…','miss')
-    add('p',misses.join(' · '))
-  }
-  node.scrollTop=0
-}
-export async function png(){
-  return new Promise(resolve=>$('#paper').toBlob(resolve,'image/png'))
+
+export async function png() {
+  return new Promise(resolve => document.querySelector('#paper').toBlob(resolve, 'image/png'))
 }

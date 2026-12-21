@@ -1,95 +1,93 @@
-import {chromium} from 'playwright'
+import {existsSync, mkdirSync, readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
-import {readFileSync,mkdirSync} from 'node:fs'
-mkdirSync('scratch',{recursive:true})
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium'})
-const p=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,permissions:['clipboard-read','clipboard-write']})
-try{
-const errors=[]
-p.on('pageerror',e=>{console.log(e);errors.push(e.message)})
-await p.addInitScript(()=>{
-  const play=HTMLMediaElement.prototype.play
-  HTMLMediaElement.prototype.play=function(){
-    window.mediaPlayer=this
-    return play.call(this)
-  }
-  const connect=AudioNode.prototype.connect
-  AudioNode.prototype.connect=function(to,...rest){
-    if(to===this.context.destination){
-      const a=this.context.createAnalyser()
-      connect.call(this,a)
-      const data=new Float32Array(a.fftSize)
-      window.peak=0
-      setInterval(()=>{a.getFloatTimeDomainData(data);window.peak=Math.max(window.peak,...data)},25)
-    }
-    return connect.call(this,to,...rest)
-  }
+import {chromium} from 'playwright'
+import {createVise, dailyMeta} from './public/vise.js'
+
+mkdirSync('scratch', {recursive: true})
+const execPath = ['/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find(existsSync)
+const browser = await chromium.launch({executablePath: execPath, args: ['--no-sandbox']})
+const p = await browser.newPage({
+  viewport: {width: 390, height: 844},
+  isMobile: true,
+  hasTouch: true,
+  permissions: ['clipboard-read', 'clipboard-write'],
 })
-const shot=async n=>p.screenshot({path:'scratch/'+n+'.png',timeout:6000})
-await p.goto('http://localhost:3000')
-await p.tap('#switch')
-await p.locator('.option').first().tap()
-await p.waitForTimeout(350)
-console.log('startup sound peak',await p.evaluate(()=>window.peak))
-assert.ok(await p.evaluate(()=>peak>.01))
-await shot('start')
-await p.tap('#sound')
-await p.tap('#mediaTest')
-await p.waitForFunction(()=>window.mediaPlayer?.currentTime>0)
-assert.equal(await p.textContent('#count'),'0')
-await shot('audio')
-await p.tap('#webTest')
-await p.tap('#quiet')
-await p.tap('#soundDone')
-await p.waitForTimeout(230)
-await p.evaluate(()=>window.peak=0)
-await p.fill('input','London')
-await p.tap('#enter')
-await p.waitForTimeout(340)
-console.log('muted output',await p.evaluate(()=>peak))
-assert.ok(await p.evaluate(()=>peak<.001))
-await p.tap('#sound')
-await p.setViewportSize({width:390,height:373})
-await p.fill('input','Berlin')
-await p.tap('#enter')
-assert.equal(await p.textContent('#count'),'2')
-await shot('typing')
-await p.fill('input','Berlin')
-await p.tap('#enter')
-assert.equal(await p.textContent('#count'),'2')
-await p.waitForFunction(()=>parseFloat(document.querySelector('#timer').textContent)<5)
-await shot('low')
-console.log('in game sound peak',await p.evaluate(()=>peak))
-assert.ok(await p.evaluate(()=>peak>.01))
-await p.waitForSelector('#retry')
-await p.setViewportSize({width:390,height:844})
-await p.waitForTimeout(1000)
-await shot('ticket')
-await p.tap('#flip')
-assert.match(await p.textContent('#back'),/London → Berlin/)
-await p.waitForTimeout(290)
-await shot('back')
-await p.tap('#retry')
-await p.tap('.printer')
-await p.locator('.option').first().tap()
-await p.waitForSelector('#flip')
-assert.equal(await p.locator('#paper').getAttribute('aria-label').then(s=>s.includes('2 answers')),true)
-await p.tap('#another')
-await p.locator('.option').nth(3).tap()
-await shot('film')
-const file=readFileSync('DRAIN.html','utf8')
-await p.goto('about:blank')
-await p.setContent(file)
-assert.equal(await p.textContent('#challenge'),'Copy duel code')
-await p.tap('#help')
-p.once('dialog',d=>d.accept('DRAIN-0-5-241'))
-await p.tap('#code')
-assert.match(await p.textContent('#duel'),/5 answers/)
-await p.tap('#switch')
-await p.locator('.option').first().tap()
-await p.fill('input','Paris')
-await p.tap('#enter')
-assert.equal(await p.textContent('#count'),'1')
-assert.deepEqual(errors,[])
-console.log('Mobile and bundled HTML passed')
-}finally{await browser.close()}
+
+try {
+  const errors = []
+  p.on('pageerror', e => errors.push(e.message))
+  const shot = async n => p.screenshot({path: `scratch/${n}.png`, timeout: 8000})
+
+  await p.goto('http://localhost:3000')
+  await p.evaluate(() => localStorage.clear())
+  await p.reload()
+  await p.waitForSelector('#start-btn')
+  await shot('mobile-ready')
+
+  const meta = dailyMeta()
+  const v = createVise(meta.categoryIdx, meta.seed)
+  await p.tap('#start-btn')
+  await p.waitForSelector('#answer-input')
+
+  // Clear Jaw 1 on regular mobile
+  await p.fill('#answer-input', v.jaws[0].survivors[0].name)
+  await p.tap('#enter')
+  await p.waitForSelector('#cleared-panel:not([hidden])')
+  await p.tap('#next-jaw-btn')
+
+  // Simulate virtual keyboard open (390x373 compact mode)
+  await p.setViewportSize({width: 390, height: 373})
+  await p.waitForTimeout(200)
+  await shot('mobile-compact')
+
+  // Verify input dock fits inside compact viewport
+  const inputBox = await p.locator('#enter').boundingBox()
+  assert.ok(inputBox && inputBox.y + inputBox.height <= 373, 'Submit button clipped in compact viewport: ' + JSON.stringify(inputBox))
+
+  // Clear Jaw 2 while compact
+  const used = new Set([v.jaws[0].survivors[0].name])
+  const pick2 = v.jaws[1].survivors.find(x => !used.has(x.name))
+  await p.fill('#answer-input', pick2.name)
+  await p.tap('#enter')
+  await p.waitForSelector('#cleared-panel:not([hidden])')
+  await p.setViewportSize({width: 390, height: 844})
+  await p.tap('#next-jaw-btn')
+  await shot('mobile-play-j3')
+
+  // Play through remaining jaws to inspect mobile receipt
+  used.add(pick2.name)
+  for (let j = 2; j < 6; j++) {
+    const ans = v.jaws[j].survivors.find(x => !used.has(x.name))
+    used.add(ans.name)
+    await p.fill('#answer-input', ans.name)
+    await p.tap('#enter')
+    if (j < 5) {
+      await p.waitForSelector('#cleared-panel:not([hidden])')
+      await p.tap('#next-jaw-btn')
+    }
+  }
+  await p.waitForSelector('#results:not([hidden])')
+  await p.waitForTimeout(850)
+  const helpBox = await p.locator('#help').boundingBox()
+  assert.ok(helpBox && helpBox.x + helpBox.width <= 390, 'Header #help icon overflows 390px viewport: ' + JSON.stringify(helpBox))
+  await shot('mobile-results')
+
+  // Test standalone offline VISE.html duel code entry
+  const file = readFileSync('VISE.html', 'utf8')
+  await p.goto('about:blank')
+  await p.setContent(file)
+  await p.waitForSelector('#help')
+  await p.tap('#help')
+  p.once('dialog', d => d.accept('VISE-1-0-D1-5-431-482-ALEX'))
+  await p.tap('#offline-code')
+  await p.waitForSelector('#duel-banner:not([hidden])')
+  assert.match(await p.textContent('#duel-banner'), /ALEX/)
+  await p.tap('#start-btn')
+  await p.waitForSelector('#rival-bar:not([hidden])')
+  assert.match(await p.textContent('#rival-bar'), /VS ALEX/)
+
+  assert.deepEqual(errors, [])
+  console.log('✓ Mobile & standalone VISE.html tests passed (0 errors)')
+} finally {
+  await browser.close()
+}

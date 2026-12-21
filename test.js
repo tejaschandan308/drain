@@ -3,18 +3,20 @@ import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
 import {
   CATEGORIES,
+  createAutocomplete,
   createMatcher,
   createVise,
   dailyMeta,
   decodeDuel,
   encodeDuel,
+  getHint,
 } from './public/vise.js'
 
 mkdirSync('scratch', {recursive: true})
 const execPath = ['/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find(existsSync)
 const URL = process.env.VISE_URL || 'http://localhost:3000'
 
-// 1. Validate all 6 datasets & every canonical name + alias
+// 1. Validate datasets, aliases, release years & new country traits
 for (const cat of CATEGORIES) {
   const match = createMatcher(cat.items)
   for (const item of cat.items) {
@@ -23,9 +25,29 @@ for (const cat of CATEGORIES) {
     }
   }
 }
-console.log('✓ Datasets & aliases verified (6 categories)')
+const films = CATEGORIES.find(c => c.id === 'films').items
+assert.equal(films.find(f => f.name === 'Titanic').year, 1997)
+assert.equal(films.find(f => f.name === 'Oppenheimer').year, 2023)
+assert.equal(films.find(f => f.name === 'Wings').year, 1927)
+const countries = CATEGORIES.find(c => c.id === 'countries').items
+assert.equal(countries.find(c => c.name === 'France').euro, true)
+assert.ok(countries.find(c => c.name === 'France').langs.includes('French'))
+assert.ok(countries.find(c => c.name === 'United States').langs.includes('English'))
+assert.ok(countries.find(c => c.name === 'Spain').langs.includes('Spanish'))
+assert.ok(countries.find(c => c.name === 'Egypt').langs.includes('Arabic'))
+console.log('✓ Datasets, aliases, film release years & country traits verified')
 
-// 2. Validate 365 consecutive Daily Vises + 100 random Practice Vises per category (965 total)
+// 2. Autocomplete & Hint checks
+const ac = createAutocomplete(countries)
+assert.equal(ac('uni')[0].item.name, 'United States')
+assert.equal(ac('usa')[0].item.name, 'United States')
+assert.equal(ac('zzqzx').length, 0)
+const sampleVise = createVise(0, 'D1')
+const h = getHint(sampleVise, 5, new Map())
+assert.ok(h && h.firstLetter && h.letterCount >= 3)
+console.log('✓ Autocomplete & Hint helpers verified')
+
+// 3. Validate 365 consecutive Daily Vises + 100 random Practice Vises per category (965 total)
 function assertViseInvariants(v) {
   const cat = CATEGORIES[v.categoryIdx]
   assert.equal(v.jaws.length, 6)
@@ -35,43 +57,39 @@ function assertViseInvariants(v) {
   for (let i = 1; i < 6; i++) {
     const prev = v.jaws[i - 1]
     const cur = v.jaws[i]
-    assert.ok(cur.poolCount < prev.poolCount, `Non-shrinking pool at jaw ${i + 1} in ${cat.id} (${v.seed})`)
+    assert.ok(cur.poolCount < prev.poolCount, `Non-shrinking pool at R${i + 1} in ${cat.id}`)
     assert.ok(!groups.has(cur.rule.group), `Duplicate group ${cur.rule.group}`)
     groups.add(cur.rule.group)
     if (cur.rule.kind === 'thematic') thematic++
     else lexical++
   }
   const last = v.jaws[5]
-  assert.ok(thematic >= 2, `Expected >=2 thematic rules in ${cat.id}`)
-  assert.ok(lexical <= 3, `Expected <=3 lexical rules in ${cat.id}`)
-  assert.ok(
-    last.poolCount >= cat.finalMin && last.poolCount <= cat.finalMax,
-    `Final pool ${last.poolCount} out of range for ${cat.id}`,
-  )
-  assert.ok(
-    last.survivors.some(x => x.fame === 1),
-    `Final jaw missing famous survivor in ${cat.id}`,
-  )
+  assert.ok(thematic >= 2 && lexical <= 3)
+  assert.ok(last.poolCount >= cat.finalMin && last.poolCount <= cat.finalMax)
+  assert.ok(last.survivors.some(x => x.fame === 1))
 }
 
 const now = Date.now()
+let sumThematic = 0
 for (let d = 0; d < 365; d++) {
   const m = dailyMeta(now + d * 86400000)
-  assertViseInvariants(createVise(m.categoryIdx, m.seed))
+  const v = createVise(m.categoryIdx, m.seed)
+  assertViseInvariants(v)
+  sumThematic += v.jaws.slice(1).filter(j => j.rule.kind === 'thematic').length
 }
 for (let c = 0; c < CATEGORIES.length; c++) {
   for (let s = 0; s < 100; s++) assertViseInvariants(createVise(c, 'P' + s))
 }
-console.log('✓ 965 generated Vises passed all invariants')
+console.log(`✓ 965 generated Vises passed (daily avg ${(sumThematic / 365).toFixed(2)} thematic/5)`)
 
-// 3. Duel codec sanity
-const duelHash = encodeDuel({categoryIdx: 2, seed: 'D1', cleared: 5, score: 420, time: 39.4, handle: 'Alex!'}, false)
-assert.deepEqual(decodeDuel(duelHash), {categoryIdx: 2, seed: 'D1', cleared: 5, score: 420, time: 39.4, handle: 'ALEX'})
-const offCode = encodeDuel({categoryIdx: 0, seed: 'ABC123', cleared: 6, score: 555, time: 24.1, handle: 'Mia'}, true)
-assert.match(offCode, /^VISE-1-0-ABC123-6-555-241-MIA$/)
-console.log('✓ Duel codec verified')
+// 4. v2 Duel codec
+const hash = encodeDuel({categoryIdx: 2, seed: 'D1', cleared: 5, livesLeft: 2, hintsUsed: 1, handle: 'Alex!'}, false)
+assert.deepEqual(decodeDuel(hash), {categoryIdx: 2, seed: 'D1', cleared: 5, livesLeft: 2, hintsUsed: 1, handle: 'ALEX'})
+const offCode = encodeDuel({categoryIdx: 0, seed: 'ABC123', cleared: 6, livesLeft: 3, hintsUsed: 0, handle: 'Mia'}, true)
+assert.match(offCode, /^VISE-2-0-ABC123-6-3-0-MIA$/)
+console.log('✓ v2 Duel codec verified')
 
-// 4. Full Playwright desktop E2E flow
+// 5. Desktop Playwright E2E flow
 const browser = await chromium.launch({executablePath: execPath, args: ['--no-sandbox']})
 try {
   const page = await browser.newPage({
@@ -87,120 +105,161 @@ try {
   await page.goto(URL)
   await page.evaluate(() => localStorage.clear())
   await page.reload()
-  await page.waitForSelector('#start-btn')
-  await page.screenshot({path: 'scratch/desktop-ready.png'})
-
-  // Start Today's Daily Vise
-  const meta = dailyMeta()
-  const dailyVise = createVise(meta.categoryIdx, meta.seed)
-  await page.click('#start-btn')
   await page.waitForSelector('#answer-input')
 
-  // Unrecognized word preserves input text!
+  // Lands straight inside Round 1 (zero start wall!) with passive guide and 3 lives
+  assert.equal(await page.locator('#passive-guide').isVisible(), true)
+  assert.equal(await page.locator('#rules .rule-plate').count(), 0)
+  assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
+  await page.screenshot({path: 'scratch/desktop-round1.png'})
+
+  const meta = dailyMeta()
+  const dailyVise = createVise(meta.categoryIdx, meta.seed)
+
+  // Live autocomplete fills input safely without burning a life
+  const acQuery = dailyVise.jaws[0].survivors[0].name.slice(0, 3)
+  await page.fill('#answer-input', acQuery)
+  await page.waitForSelector('#ac-list:not([hidden]) .ac-item')
+  const hintBox = await page.locator('#hint-btn').boundingBox()
+  const giveupBox = await page.locator('#giveup-btn').boundingBox()
+  const acBox = await page.locator('#ac-list').boundingBox()
+  assert.ok(hintBox && acBox && hintBox.y + hintBox.height <= acBox.y, 'Hint button should sit strictly above autocomplete list')
+  assert.ok(giveupBox && acBox && giveupBox.y + giveupBox.height <= acBox.y, 'Give up button should sit strictly above autocomplete list')
+  await page.screenshot({path: 'scratch/desktop-autocomplete.png'})
+  await page.locator('#ac-list .ac-item').first().click()
+  assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
+
+  // Unknown string preserves text and costs 0 lives
   await page.fill('#answer-input', 'zzqzx')
   await page.click('#enter')
-  assert.equal(await page.inputValue('#answer-input'), 'zzqzx', 'Unknown input must not be wiped')
-  assert.match(await page.textContent('#feedback'), /not recognized/i)
+  assert.equal(await page.inputValue('#answer-input'), 'zzqzx')
+  assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
 
-  // Pick a rule-violating item on Jaw 2 after clearing Jaw 1
+  // Clear Round 1
   const used = new Set()
-  const pickValid = jIdx => {
-    const pick = dailyVise.jaws[jIdx].survivors.find(x => !used.has(x.name))
-    assert.ok(pick, `Need unused survivor for jaw ${jIdx + 1}`)
+  const pickValid = rIdx => {
+    const pick = dailyVise.jaws[rIdx].survivors.find(x => !used.has(x.name))
+    assert.ok(pick, `Need unused survivor for R${rIdx + 1}`)
     used.add(pick.name)
     return pick.name
   }
-
-  // Clear Jaw 1
   const ans1 = pickValid(0)
   await page.fill('#answer-input', ans1)
   await page.click('#enter')
   await page.waitForSelector('#cleared-panel:not([hidden])')
-  // Check Jaw Cleared card does NOT reveal another survivor name!
-  const clearedText = await page.textContent('#cleared-panel')
-  const otherJ1 = dailyVise.jaws[0].survivors.find(x => x.name !== ans1 && !clearedText.includes(x.name))
-  assert.ok(otherJ1)
   await page.screenshot({path: 'scratch/desktop-cleared.png'})
-  await page.click('#next-jaw-btn')
+  await page.click('#next-round-btn')
 
-  // Test rule violation highlight on Jaw 2
-  const j2Fail = dailyVise.jaws[0].survivors.find(
-    x => !used.has(x.name) && !dailyVise.jaws[1].rule.test(x),
-  )
-  assert.ok(j2Fail, 'Need failing answer for jaw 2')
-  await page.fill('#answer-input', j2Fail.name)
-  await page.click('#enter')
-  await page.waitForSelector('.rule-plate.fail')
-  await page.screenshot({path: 'scratch/desktop-fail.png'})
+  // Passive guide disappears on Round 2; filter plate #01 appears
+  assert.equal(await page.locator('#passive-guide').isHidden(), true)
+  assert.equal(await page.locator('#rules .rule-plate').count(), 1)
 
-  // Test repeat lockout
+  // Repeat costs 0 lives
   await page.fill('#answer-input', ans1)
   await page.click('#enter')
   assert.match(await page.textContent('#feedback'), /already used/i)
+  assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
 
-  // Clear Jaws 2..6
-  for (let j = 1; j < 6; j++) {
-    const ans = pickValid(j)
+  // Rule violation costs 1 life (3 -> 2) & highlights failed plate
+  const r2Fail = dailyVise.jaws[0].survivors.find(
+    x => !used.has(x.name) && !dailyVise.jaws[1].rule.test(x),
+  )
+  await page.fill('#answer-input', r2Fail.name)
+  await page.click('#enter')
+  await page.waitForSelector('.rule-plate.fail')
+  assert.match(await page.locator('#lives').getAttribute('aria-label'), /2 lives/)
+  await page.screenshot({path: 'scratch/desktop-fail.png'})
+
+  // Clear Rounds 2..6
+  for (let r = 1; r < 6; r++) {
+    const ans = pickValid(r)
     await page.fill('#answer-input', ans)
     await page.click('#enter')
-    if (j < 5) {
+    if (r < 5) {
       await page.waitForSelector('#cleared-panel:not([hidden])')
-      await page.click('#next-jaw-btn')
+      await page.click('#next-round-btn')
     }
   }
 
-  // Results receipt prints
+  // Results view shows instant summary + live share preview + breakdown + receipt
   await page.waitForSelector('#results:not([hidden])')
-  await page.waitForTimeout(850)
-  await page.screenshot({path: 'scratch/desktop-results.png'})
-  assert.match(await page.textContent('#bd-summary'), /6\/6/)
-  // Verify survivors panel shows Jaw 6 survivors
-  const survText = await page.textContent('#bd-survivors')
-  assert.ok(survText.includes(dailyVise.jaws[5].survivors[0].name))
+  await page.waitForTimeout(350)
+  assert.match(await page.textContent('#res-headline'), /6 \/ 6 Cleared/)
+  assert.match(await page.textContent('#share-preview'), /Cleared 6\/6/)
+  await page.screenshot({path: 'scratch/desktop-results-win.png'})
 
   // PNG download works
-  const downloadPromise = page.waitForEvent('download')
+  const dlPromise = page.waitForEvent('download')
   await page.click('#png-btn')
-  await (await downloadPromise).saveAs('scratch/vise-receipt.png')
+  await (await dlPromise).saveAs('scratch/vise-receipt.png')
 
-  // Duel link copies & loads exact same Vise with Ghost Rival banner
+  // Duel link copies & opens straight into duel with rival bar
   await page.click('#duel-btn')
-  const copiedLink = await page.evaluate(() => navigator.clipboard.readText())
-  assert.match(copiedLink, /#duel=1-/)
+  const duelUrl = await page.evaluate(() => navigator.clipboard.readText())
+  assert.match(duelUrl, /#duel=2-/)
   await page.goto('about:blank')
-  await page.goto(copiedLink)
-  await page.waitForSelector('#duel-banner:not([hidden])')
-  assert.match(await page.textContent('#duel-banner'), /6\/6/)
+  await page.goto(duelUrl)
+  await page.waitForSelector('#rival-bar:not([hidden])')
+  assert.match(await page.textContent('#rival-bar'), /6\/6/)
 
-  // Daily lock persists on normal reload
-  await page.goto(URL)
-  await page.waitForSelector('#daily-done-card:not([hidden])')
-  assert.match(await page.textContent('#daily-done-card'), /LOCKED/)
-
-  // Help & Stats modals work
-  await page.click('#stats')
+  // Mid-session switch to Practice via #mode-btn + Hint + 3-strikes loss
+  await page.click('#mode-btn')
   await page.waitForSelector('dialog[open]')
-  assert.match(await page.textContent('#content'), /Your record/)
-  await page.click('#close')
-  await page.click('#help')
-  await page.waitForSelector('dialog[open]')
-  assert.match(await page.textContent('#content'), /Six tightening rules/)
-  await page.click('#help-ok')
-
-  // Timeout / crushed-run path on a Practice Vise
-  await page.locator('#cat-grid .cat-tile').first().click()
+  await page.locator('[data-cat="0"]').click() // World Countries
   await page.waitForSelector('#answer-input')
-  await page.fill('#answer-input', 'a') // start clock immediately without submitting
-  await page.waitForSelector('#results:not([hidden])', {timeout: 28000})
-  await page.waitForTimeout(200)
-  const crushedLabel = await page.locator('#paper').getAttribute('aria-label')
-  assert.match(crushedLabel, /CRUSHED/)
-  assert.match(await page.textContent('#bd-jaws'), /Crushed \(time up\)/)
-  await page.screenshot({path: 'scratch/desktop-crushed.png'})
 
-  // Assert zero errors
+  // Clear R1 with France so R2 has a rule to violate
+  await page.fill('#answer-input', 'France')
+  await page.click('#enter')
+  await page.waitForSelector('#cleared-panel:not([hidden])')
+  await page.click('#next-round-btn')
+
+  // Use Hint (1 per run)
+  await page.click('#hint-btn')
+  await page.waitForSelector('#hint-banner:not([hidden])')
+  assert.match(await page.textContent('#hint-banner'), /Starts with/)
+  assert.equal(await page.locator('#hint-btn').isDisabled(), true)
+
+  // Lose all 3 lives by violating R2 rule three times
+  const r2RuleText = await page.textContent('.rule-plate .rule-label')
+  // Find 3 countries guaranteed to fail R2 by checking via module lookup
+  // Use current mode modal? Simpler: pick seed via duel code or read rule text against COUNTRIES
+  const failCandidates = COUNTRIES_FAIL(r2RuleText, dailyVise)
+  for (let k = 0; k < 3; k++) {
+    await page.fill('#answer-input', failCandidates[k])
+    await page.click('#enter')
+    await page.waitForTimeout(120)
+  }
+  await page.waitForSelector('#results:not([hidden])')
+  await page.waitForTimeout(300)
+  assert.match(await page.textContent('#res-headline'), /Stopped at Round 2/)
+  assert.equal(await page.locator('#saved-strip').isVisible(), true)
+  await page.screenshot({path: 'scratch/desktop-results-loss.png'})
+
+  // Give up 2-tap confirm flow
+  await page.click('#mode-btn')
+  await page.locator('[data-cat="4"]').click() // U.S. States
+  await page.waitForSelector('#giveup-btn')
+  await page.click('#giveup-btn')
+  assert.match(await page.textContent('#giveup-btn'), /Sure\?/)
+  await page.click('#giveup-btn')
+  await page.waitForSelector('#results:not([hidden])')
+  assert.match(await page.textContent('#bd-rounds'), /Gave up/)
+
+  // Daily lock returns straight to Daily results
+  await page.goto(URL)
+  await page.waitForSelector('#results:not([hidden])')
+  assert.match(await page.textContent('#res-headline'), /6 \/ 6 Cleared/)
+
   assert.deepEqual(errors, [])
   console.log('✓ Desktop Playwright E2E passed (0 errors)')
 } finally {
   await browser.close()
+}
+
+function COUNTRIES_FAIL(ruleLabel) {
+  const cat = CATEGORIES[0]
+  const rule = cat.rules.find(r => r.label === ruleLabel)
+  assert.ok(rule, 'Could not find rule for label: ' + ruleLabel)
+  return cat.items.filter(x => x.name !== 'France' && !rule.test(x)).slice(0, 4).map(x => x.name)
 }

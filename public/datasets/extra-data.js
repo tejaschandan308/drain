@@ -119,10 +119,11 @@ const FAMOUS_FILMS = new Set([
 export const FILMS = rawFilms.split('\n').map((line, i) => {
   const [name, ...aliases] = line.split('|')
   const words = name.trim().split(/\s+/).length
+  const year = name === 'Wings' ? 1927 : name === 'Casablanca' ? 1942 : 1928 + i
   return {
     name,
     aliases,
-    year: 1929 + i, // Academy Awards ceremony year (1st = 1929 .. 98th = 2026)
+    year, // Theatrical release year (Wings 1927 .. One Battle After Another 2025)
     words,
     startsThe: /^The\s+/i.test(name),
     fame: FAMOUS_FILMS.has(name) ? 1 : 0,
@@ -317,11 +318,21 @@ const rawStates = [
   ['Wyoming', 'West', 0, 0, 0, 0, 1, 1],
 ]
 
+const ATLANTIC_STATES = new Set([
+  'Maine', 'New Hampshire', 'Massachusetts', 'Rhode Island', 'Connecticut', 'New York', 'New Jersey',
+  'Delaware', 'Maryland', 'Virginia', 'North Carolina', 'South Carolina', 'Georgia', 'Florida',
+])
+const GULF_STATES = new Set(['Florida', 'Alabama', 'Mississippi', 'Louisiana', 'Texas'])
+const PACIFIC_STATES = new Set(['California', 'Oregon', 'Washington', 'Alaska', 'Hawaii'])
+
 export const STATES = rawStates.map(([name, region, coastal, canada, mexico, orig13, westMiss, fame]) => ({
   name,
   aliases: [name + ' State'],
   region,
   coastal: !!coastal,
+  atlantic: ATLANTIC_STATES.has(name),
+  gulf: GULF_STATES.has(name),
+  pacific: PACIFIC_STATES.has(name),
   canada: !!canada,
   mexico: !!mexico,
   orig13: !!orig13,

@@ -5,18 +5,22 @@ import {render, rate} from './public/cues.js'
 import {createVise, dailyMeta} from './public/vise.js'
 
 const cueNames = [
-  'relay', 'test', 'clamp', 'stamp0', 'stamp1', 'stamp2', 'stamp3', 'stamp4', 'stamp5',
-  'clear', 'victory', 'reject', 'unknown', 'heart', 'crush', 'print', 'tear',
+  'relay', 'test', 'tick',
+  'clamp', 'clamp0', 'clamp1', 'clamp2', 'clamp3', 'clamp4', 'clamp5',
+  'stamp0', 'stamp1', 'stamp2', 'stamp3', 'stamp4', 'stamp5',
+  'clear', 'clear0', 'clear1', 'clear2', 'clear3', 'clear4',
+  'victory', 'reject', 'unknown', 'autocorrect', 'heart', 'urgent', 'crush', 'print', 'tear',
 ]
 
 for (const name of cueNames) {
   const data = render(name)
   assert.deepEqual(data, render(name), `Cue ${name} not deterministic`)
-  assert.ok(Math.max(...data.map(Math.abs)) < 0.35, `Cue ${name} peak too high`)
+  const peak = Math.max(...data.map(Math.abs))
+  assert.ok(peak < 0.35, `Cue ${name} peak too high: ${peak}`)
   assert.ok(Math.abs(data[0]) + Math.abs(data.at(-1)) < 0.00001, `Cue ${name} click at boundary`)
-  assert.ok(data.length < rate * 0.65, `Cue ${name} too long`)
+  assert.ok(data.length < rate * 0.72, `Cue ${name} too long: ${(data.length / rate).toFixed(3)}s`)
 }
-console.log('✓ All', cueNames.length, 'audio cue envelopes passed')
+console.log('✓ All', cueNames.length, 'procedural Foley audio cue envelopes passed')
 
 const execPath = ['/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find(existsSync)
 const browser = await chromium.launch({executablePath: execPath, args: ['--no-sandbox']})
@@ -35,10 +39,10 @@ try {
   await page.goto(process.env.VISE_URL || 'http://localhost:3000/')
   const meta = dailyMeta()
   const v = createVise(meta.categoryIdx, meta.seed)
-  await page.click('#start-btn')
   await page.waitForSelector('#answer-input')
   await page.evaluate(() => (window.cues = []))
-  // Typing should be silent
+
+  // Typing should remain completely silent
   await page.keyboard.type('Test')
   await page.waitForTimeout(300)
   assert.deepEqual(await page.evaluate(() => window.cues), [], 'Typing should be silent')
@@ -49,7 +53,7 @@ try {
   await page.waitForTimeout(120)
   assert.ok((await page.evaluate(() => window.cues.length)) >= 1, 'Unknown cue should play')
 
-  // Valid answer triggers stamp + clear cues
+  // Valid answer triggers stamp + clear cues polyphonically
   await page.evaluate(() => (window.cues = []))
   await page.fill('#answer-input', v.jaws[0].survivors[0].name)
   await page.click('#enter')

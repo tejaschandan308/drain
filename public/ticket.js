@@ -1,8 +1,8 @@
 import qr from './qr.js'
 import {CATEGORIES, encodeDuel, sanitizeHandle} from './vise.js'
 
-document.fonts.load('132px Anton')
-document.fonts.load('36px Plex')
+document.fonts.load('116px Anton')
+document.fonts.load('30px Plex')
 
 export const offline = !/^https?:$/.test(location.protocol)
 
@@ -46,7 +46,7 @@ export function plot(canvas, run) {
     p.restore()
   }
 
-  // Brand mark ( opposing vise jaws + wordmark )
+  // Brand mark
   const mx = 266
   p.fillStyle = ink
   p.fillRect(mx, 56, 20, 48)
@@ -66,12 +66,12 @@ export function plot(canvas, run) {
 
   // Hero outcome
   p.fillStyle = ink
-  const headline = run.won ? '6 / 6 CLEARED' : `CRUSHED · JAW ${Math.min(6, run.cleared + 1)}`
-  write(headline, W / 2, 290, '116px Anton', 736)
+  const headline = run.won ? '6 / 6 CLEARED' : `STOPPED · ROUND ${Math.min(6, run.cleared + 1)}`
+  write(headline, W / 2, 290, '108px Anton', 736)
 
-  // Angled ink stamp (Grade or Duel verdict), positioned cleanly below headline
-  const stampText = run.verdict ? run.verdict.toUpperCase() : run.grade
-  const stampColor = run.verdict === 'DUEL LOST' || !run.won ? '#c92a22' : accent
+  // Clean ink stamp (badge or duel verdict)
+  const stampText = run.verdict ? run.verdict.toUpperCase() : run.badge
+  const stampColor = run.verdict === 'DUEL LOST' || !run.won ? '#c92a22' : run.won ? pass : accent
   p.save()
   p.translate(W / 2, 338)
   p.rotate(-0.04)
@@ -87,14 +87,19 @@ export function plot(canvas, run) {
 
   rule(384)
 
-  // Core metric rows
+  // Simplified 3-lives metric rows
   const tightest = run.tightest != null ? `1 OF ${run.tightest}` : '—'
-  const cleanCount = run.jaws.filter(j => j.cleared && j.misses === 0).length
+  const lives = run.livesLeft ?? 0
   const rows = [
-    ['SCORE', `${run.score} / 600`],
-    ['TOTAL TIME', `${run.time.toFixed(1)}s`],
-    ['TIGHTEST JAW', tightest],
-    [run.daily ? 'DAILY STREAK' : 'CLEAN SHOTS', run.daily ? `${run.streak || 1} DAY${(run.streak || 1) === 1 ? '' : 'S'}` : `${cleanCount} / 6`],
+    ['ROUNDS', `${run.cleared} / 6`],
+    ['LIVES LEFT', `${lives} / 3`],
+    ['TIGHTEST', tightest],
+    [
+      run.daily ? 'DAILY STREAK' : 'HINTS USED',
+      run.daily
+        ? `${run.streak || 1} DAY${(run.streak || 1) === 1 ? '' : 'S'}`
+        : `${run.hintsUsed || 0} USED`,
+    ],
   ]
 
   rows.forEach(([label, value], i) => {
@@ -109,12 +114,12 @@ export function plot(canvas, run) {
 
   rule(624)
 
-  // Narrowing Vise Jaw diagram (6 horizontal clamping bars)
+  // Narrowing Vise Jaw diagram
   p.fillStyle = muted
   p.textAlign = 'left'
   write('CLAMP PROFILE', 56, 658, '500 24px Plex', 400)
   p.textAlign = 'right'
-  write('SURVIVORS', W - 56, 658, '500 24px Plex', 260)
+  write('FITTING', W - 56, 658, '500 24px Plex', 260)
 
   const maxLog = Math.log(Math.max(2, run.pools[0] || 100))
   const trackX = 112
@@ -126,44 +131,36 @@ export function plot(canvas, run) {
     const y = 678 + i * (rowH + gap)
     const count = run.pools[i] ?? 0
     const cleared = i < run.cleared
-    const crushedHere = !run.won && i === run.cleared
+    const stoppedHere = !run.won && i === run.cleared
     const ratio = Math.max(0.08, Math.min(1, Math.log(Math.max(1, count)) / maxLog))
     const openW = Math.round(trackW * ratio)
     const jawW = Math.floor((trackW - openW) / 2)
 
-    // Jaw number
     p.fillStyle = muted
     p.textAlign = 'left'
-    write(`J${i + 1}`, 56, y + 25, '500 24px Plex', 50)
+    write(`R${i + 1}`, 56, y + 25, '500 24px Plex', 50)
 
-    // Chamber well
     p.fillStyle = '#e6dfd0'
     p.fillRect(trackX, y, trackW, rowH)
 
-    // Left & right opposing jaws clamping inward
-    p.fillStyle = crushedHere ? '#c92a22' : ink
-    if (crushedHere) {
+    if (stoppedHere) {
+      p.fillStyle = '#c92a22'
       p.fillRect(trackX, y, trackW, rowH)
+      p.fillStyle = '#f6f1e6'
+      p.textAlign = 'center'
+      write(run.endReason === 'gave_up' ? 'GAVE UP' : 'OUT OF LIVES', trackX + trackW / 2, y + 24, '500 20px Plex', trackW)
     } else {
+      p.fillStyle = ink
       p.fillRect(trackX, y, Math.max(8, jawW), rowH)
       p.fillRect(trackX + trackW - Math.max(8, jawW), y, Math.max(8, jawW), rowH)
-      // Orange leading clamp edge
       p.fillStyle = cleared ? pass : accent
       p.fillRect(trackX + Math.max(8, jawW) - 5, y, 5, rowH)
       p.fillRect(trackX + trackW - Math.max(8, jawW), y, 5, rowH)
     }
 
-    // Center bar showing status
-    if (crushedHere) {
-      p.fillStyle = '#f6f1e6'
-      p.textAlign = 'center'
-      write('CRUSHED', trackX + trackW / 2, y + 24, '500 20px Plex', trackW)
-    }
-
-    // Pool count + mark
-    p.fillStyle = crushedHere ? '#c92a22' : cleared ? ink : '#9b9587'
+    p.fillStyle = stoppedHere ? '#c92a22' : cleared ? ink : '#9b9587'
     p.textAlign = 'right'
-    const mark = cleared ? '✓' : crushedHere ? '✗' : '·'
+    const mark = cleared ? '✓' : stoppedHere ? '✗' : '·'
     write(`${String(count).padStart(3, ' ')} ${mark}`, W - 56, y + 25, '500 26px Plex', 110)
   }
 
@@ -179,9 +176,29 @@ export function plot(canvas, run) {
   p.textAlign = 'left'
   write(tagline, 58, 1054, '800 66px Inter', 480)
   p.fillStyle = muted
-  write(offline ? linkFor(run) : 'SCAN TO PLAY THIS EXACT VISE →', 60, 1104, '500 22px Plex', 490)
+  const scanText = offline ? linkFor(run) : 'SCAN TO PLAY THIS EXACT VISE'
+  write(scanText, 60, 1104, '500 22px Plex', 450)
+  if (!offline) {
+    p.save()
+    const ax = 60 + Math.min(450, p.measureText(scanText).width) + 12
+    const ay = 1096
+    p.strokeStyle = accent
+    p.fillStyle = accent
+    p.lineWidth = 3.5
+    p.lineCap = 'round'
+    p.beginPath()
+    p.moveTo(ax, ay)
+    p.lineTo(ax + 24, ay)
+    p.stroke()
+    p.beginPath()
+    p.moveTo(ax + 20, ay - 6)
+    p.lineTo(ax + 30, ay)
+    p.lineTo(ax + 20, ay + 6)
+    p.closePath()
+    p.fill()
+    p.restore()
+  }
 
-  // QR code (bottom right)
   const code = qr(0, 'M')
   code.addData(linkFor(run))
   code.make()
@@ -197,7 +214,6 @@ export function plot(canvas, run) {
     }
   }
 
-  // Subtle vertical thermal roll shading & gentle grain
   const shade = p.createLinearGradient(0, 0, W, 0)
   shade.addColorStop(0, '#5a3d1a14')
   shade.addColorStop(0.08, '#ffffff14')
@@ -210,7 +226,7 @@ export function plot(canvas, run) {
   const img = p.getImageData(0, 0, W, H)
   const d = img.data
   for (let i = 0; i < d.length; i += 4) {
-    const v = ((i * 2654435761) >>> 24) % 9 - 4 // deterministic light paper texture
+    const v = ((i * 2654435761) >>> 24) % 9 - 4
     d[i] += v
     d[i + 1] += v
     d[i + 2] += v
@@ -219,7 +235,7 @@ export function plot(canvas, run) {
 
   canvas.setAttribute(
     'aria-label',
-    `${caption(run)}: ${headline}, score ${run.score} of 600, grade ${run.grade}, time ${run.time.toFixed(1)} seconds`,
+    `${caption(run)}: ${headline}, ${lives} of 3 lives left, ${stampText}`,
   )
 }
 

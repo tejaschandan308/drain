@@ -21,68 +21,63 @@ try {
   await p.goto('http://localhost:3000')
   await p.evaluate(() => localStorage.clear())
   await p.reload()
-  await p.waitForSelector('#start-btn')
-  await shot('mobile-ready')
+  await p.waitForSelector('#answer-input')
+  await shot('mobile-round1')
+
+  // Check 390px header bounds
+  const helpBox = await p.locator('#help').boundingBox()
+  assert.ok(helpBox && helpBox.x + helpBox.width <= 390, 'Header overflows 390px: ' + JSON.stringify(helpBox))
 
   const meta = dailyMeta()
   const v = createVise(meta.categoryIdx, meta.seed)
-  await p.tap('#start-btn')
-  await p.waitForSelector('#answer-input')
+  const used = new Set()
 
-  // Clear Jaw 1 on regular mobile
-  await p.fill('#answer-input', v.jaws[0].survivors[0].name)
+  // Clear Round 1
+  const pick1 = v.jaws[0].survivors[0].name
+  used.add(pick1)
+  await p.fill('#answer-input', pick1)
   await p.tap('#enter')
   await p.waitForSelector('#cleared-panel:not([hidden])')
-  await p.tap('#next-jaw-btn')
+  await p.tap('#next-round-btn')
 
-  // Simulate virtual keyboard open (390x373 compact mode)
+  // Compact mobile keyboard open (390x373): verify upward autocomplete & unclipped Guess button
   await p.setViewportSize({width: 390, height: 373})
-  await p.waitForTimeout(200)
-  await shot('mobile-compact')
+  await p.waitForTimeout(160)
+  await p.fill('#answer-input', 'a')
+  await p.waitForSelector('#ac-list:not([hidden]) .ac-item')
+  const acBox = await p.locator('#ac-list').boundingBox()
+  const inputBox = await p.locator('#answer-input').boundingBox()
+  const enterBox = await p.locator('#enter').boundingBox()
+  assert.ok(enterBox && enterBox.y + enterBox.height <= 373, 'Guess button clipped in compact mode')
+  assert.ok(acBox && acBox.y + acBox.height <= inputBox.y + 4, 'Autocomplete should flip UP above input in compact mode')
+  await shot('mobile-compact-ac')
 
-  // Verify input dock fits inside compact viewport
-  const inputBox = await p.locator('#enter').boundingBox()
-  assert.ok(inputBox && inputBox.y + inputBox.height <= 373, 'Submit button clipped in compact viewport: ' + JSON.stringify(inputBox))
-
-  // Clear Jaw 2 while compact
-  const used = new Set([v.jaws[0].survivors[0].name])
-  const pick2 = v.jaws[1].survivors.find(x => !used.has(x.name))
-  await p.fill('#answer-input', pick2.name)
-  await p.tap('#enter')
-  await p.waitForSelector('#cleared-panel:not([hidden])')
+  // Tap autocomplete item then clear Round 2..6
+  await p.locator('#ac-list .ac-item').first().tap()
   await p.setViewportSize({width: 390, height: 844})
-  await p.tap('#next-jaw-btn')
-  await shot('mobile-play-j3')
-
-  // Play through remaining jaws to inspect mobile receipt
-  used.add(pick2.name)
-  for (let j = 2; j < 6; j++) {
-    const ans = v.jaws[j].survivors.find(x => !used.has(x.name))
-    used.add(ans.name)
-    await p.fill('#answer-input', ans.name)
+  for (let r = 1; r < 6; r++) {
+    const pick = v.jaws[r].survivors.find(x => !used.has(x.name))
+    used.add(pick.name)
+    await p.fill('#answer-input', pick.name)
     await p.tap('#enter')
-    if (j < 5) {
+    if (r < 5) {
       await p.waitForSelector('#cleared-panel:not([hidden])')
-      await p.tap('#next-jaw-btn')
+      await p.tap('#next-round-btn')
     }
   }
+
   await p.waitForSelector('#results:not([hidden])')
-  await p.waitForTimeout(850)
-  const helpBox = await p.locator('#help').boundingBox()
-  assert.ok(helpBox && helpBox.x + helpBox.width <= 390, 'Header #help icon overflows 390px viewport: ' + JSON.stringify(helpBox))
+  await p.waitForTimeout(350)
   await shot('mobile-results')
 
-  // Test standalone offline VISE.html duel code entry
+  // Test standalone offline VISE.html v2 duel code entry
   const file = readFileSync('VISE.html', 'utf8')
   await p.goto('about:blank')
   await p.setContent(file)
   await p.waitForSelector('#help')
   await p.tap('#help')
-  p.once('dialog', d => d.accept('VISE-1-0-D1-5-431-482-ALEX'))
+  p.once('dialog', d => d.accept('VISE-2-0-D1-6-3-0-ALEX'))
   await p.tap('#offline-code')
-  await p.waitForSelector('#duel-banner:not([hidden])')
-  assert.match(await p.textContent('#duel-banner'), /ALEX/)
-  await p.tap('#start-btn')
   await p.waitForSelector('#rival-bar:not([hidden])')
   assert.match(await p.textContent('#rival-bar'), /VS ALEX/)
 

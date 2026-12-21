@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0e0f0e">
-<title>THE VISE — 6 tightening rules. Don't get crushed.</title>
+<meta name="theme-color" content="#121417">
+<title>THE VISE — Daily constraint trivia</title>
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -14,54 +14,26 @@
 <body>
 <div id="alarm" aria-hidden="true"></div>
 <header>
-  <button id="brand" class="brand" aria-label="THE VISE home">
+  <button id="brand" class="brand" aria-label="THE VISE">
     <svg id="logo" viewBox="0 0 188 32" role="img" aria-label="THE VISE" xmlns="http://www.w3.org/2000/svg">
-      <rect x="0" y="5" width="9" height="22" rx="1.5" fill="#f3efe6"/>
-      <rect x="9" y="5" width="3" height="22" fill="#ff5514"/>
-      <rect x="17" y="5" width="3" height="22" fill="#ff5514"/>
-      <rect x="20" y="5" width="9" height="22" rx="1.5" fill="#f3efe6"/>
-      <text x="38" y="25" fill="#f3efe6" font-family="Anton, Inter, sans-serif" font-size="26" letter-spacing="1.2">THE VISE</text>
+      <rect x="0" y="5" width="9" height="22" rx="1.5" fill="#f4f1ea"/>
+      <rect x="9" y="5" width="3" height="22" fill="#ff6224"/>
+      <rect x="17" y="5" width="3" height="22" fill="#ff6224"/>
+      <rect x="20" y="5" width="9" height="22" rx="1.5" fill="#f4f1ea"/>
+      <text x="38" y="25" fill="#f4f1ea" font-family="Anton, Inter, sans-serif" font-size="26" letter-spacing="1.2">THE VISE</text>
     </svg>
   </button>
-  <div id="mode" class="badge">DAILY #1</div>
-  <div id="streak-chip" class="streak-chip" title="Daily streak" hidden></div>
+  <button id="mode-btn" class="mode-btn" aria-haspopup="dialog" aria-label="Switch mode or category">Daily #1 ▾</button>
   <nav>
     <button id="sound" aria-label="Mute audio" title="Toggle sound"></button>
-    <button id="stats" aria-label="Stats and receipts" title="Stats and receipts" data-icon="stats"></button>
+    <button id="stats" aria-label="Stats and settings" title="Stats and settings" data-icon="stats"></button>
     <button id="help" aria-label="How to play" title="How to play" data-icon="help"></button>
   </nav>
 </header>
 
 <main>
-  <!-- LANDING / ARMED VIEW -->
-  <section id="ready">
-    <div id="duel-banner" class="duel-banner" hidden></div>
-    <div class="ready-card">
-      <div class="ready-meta">
-        <span id="ready-kicker" class="mono-label">DAILY #1</span>
-        <span id="ready-countdown" class="mono-label dim"></span>
-      </div>
-      <h1 id="ready-title">World Countries</h1>
-      <div class="pool-pill"><span id="ready-count">197</span> CANDIDATES · 6 JAWS</div>
-      <p class="tagline">6 tightening rules. 1 answer per jaw. 20s each. No repeats.</p>
-
-      <div id="daily-done-card" class="daily-done" hidden></div>
-
-      <button id="start-btn" class="btn primary wide">START DAILY VISE</button>
-      <button id="view-daily-btn" class="btn ghost wide" hidden>VIEW TODAY'S RECEIPT</button>
-    </div>
-
-    <div class="practice-section">
-      <div class="section-head">
-        <span class="mono-label">PRACTICE CATEGORIES</span>
-        <button id="random-btn" class="text-btn">Random seed ↻</button>
-      </div>
-      <div id="cat-grid" class="cat-grid"></div>
-    </div>
-  </section>
-
-  <!-- ACTIVE PLAY VIEW -->
-  <section id="play" hidden>
+  <!-- ACTIVE PLAY VIEW (lands straight here — zero start wall) -->
+  <section id="play">
     <div id="rival-bar" class="rival-bar" hidden>
       <span id="rival-label" class="mono-label"></span>
       <span id="rival-status" class="rival-status">TIED</span>
@@ -69,88 +41,132 @@
 
     <div class="play-top">
       <div class="play-cat" id="play-cat">World Countries</div>
-      <div class="jaw-rail" id="jaw-rail" aria-label="Jaw progress"></div>
-      <div class="play-score"><b id="score-readout">0</b><span>PTS</span></div>
+      <div class="round-rail" id="round-rail" aria-label="Round progress"></div>
+      <div class="lives" id="lives" aria-label="3 lives remaining"></div>
     </div>
 
-    <div id="chamber" class="chamber" style="--jaw: 4%">
+    <div id="chamber" class="chamber" style="--jaw-base: 4%">
+      <div class="caliper caliper-top" aria-hidden="true"></div>
       <div class="jaw jaw-left" aria-hidden="true"></div>
       <div class="chamber-core">
-        <span class="mono-label dim">VALID LEFT</span>
-        <div id="pool-readout" class="pool-num">197</div>
-        <span id="jaw-sub" class="mono-label accent">JAW 1 OF 6</span>
+        <div class="pool-row"><span id="pool-readout" class="pool-num">197</span> <span id="pool-noun" class="pool-noun">countries fit</span></div>
+        <span id="round-sub" class="round-sub">Round 1 of 6</span>
       </div>
       <div class="jaw jaw-right" aria-hidden="true"></div>
+      <div class="caliper caliper-bot" aria-hidden="true"></div>
+    </div>
+
+    <div id="passive-guide" class="passive-guide">
+      Pick any country to start. Each round adds one tighter rule — <strong>3 lives</strong>, no repeats.
     </div>
 
     <div id="rules" class="rules" aria-label="Active rules"></div>
 
     <div id="dock" class="dock">
-      <div class="dock-status">
-        <div id="feedback" class="feedback" role="status">Type your answer</div>
-        <div id="timer-readout" class="timer-num">20.0s</div>
-      </div>
-      <div class="bar-track" aria-hidden="true"><div id="bar" class="bar-fill"></div></div>
-      <form id="guess-form" autocomplete="off">
-        <div class="well">
-          <input id="answer-input" aria-label="Your answer" placeholder="Type a country…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="90">
+      <div class="dock-top">
+        <div id="feedback" class="feedback" role="status">Type or pick from the list</div>
+        <div class="helper-btns">
+          <button type="button" id="hint-btn" class="dock-pill">Hint (1)</button>
+          <button type="button" id="giveup-btn" class="dock-pill danger">Give up</button>
         </div>
-        <button id="enter" type="submit" class="btn primary clamp-btn">CLAMP</button>
-      </form>
+      </div>
+      <div id="hint-banner" class="hint-banner" hidden></div>
+
+      <div class="input-wrap">
+        <div id="ac-list" class="ac-list" role="listbox" aria-label="Suggestions" hidden></div>
+        <form id="guess-form" autocomplete="off">
+          <div class="well">
+            <input
+              id="answer-input"
+              aria-label="Your guess"
+              aria-autocomplete="list"
+              aria-controls="ac-list"
+              placeholder="Search countries…"
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="go"
+              maxlength="90"
+            >
+            <span id="len-badge" class="len-badge" hidden>0 letters</span>
+          </div>
+          <button id="enter" type="submit" class="btn primary guess-btn">Guess</button>
+        </form>
+      </div>
+
       <div id="used-strip" class="used-strip" hidden></div>
     </div>
 
     <div id="cleared-panel" class="cleared-panel" hidden>
       <div class="cleared-head">
         <div>
-          <span class="mono-label pass-ink">JAW CLEARED</span>
+          <span class="pass-tag">Round cleared</span>
           <h2 id="cleared-answer">France</h2>
         </div>
-        <div class="cleared-pts"><b id="cleared-total">+95</b><span>PTS</span></div>
+        <span id="cleared-meta" class="cleared-meta"></span>
       </div>
-      <div id="cleared-meta" class="cleared-meta"></div>
-      <button id="next-jaw-btn" class="btn primary wide">NEXT JAW (2/6) →</button>
+      <button id="next-round-btn" class="btn primary wide">Next Round (2/6) →</button>
     </div>
   </section>
 
   <!-- RESULTS VIEW -->
   <section id="results" hidden>
-    <div class="receipt-wrap">
-      <div class="slot-lip" aria-hidden="true"></div>
-      <div class="feed">
-        <div id="ticket">
-          <canvas id="paper" width="840" height="1180" role="img"></canvas>
-        </div>
+    <div class="res-hero">
+      <div class="res-top">
+        <span id="res-kicker" class="mono-label">DAILY #1 · WORLD COUNTRIES</span>
+        <span id="res-badge" class="res-badge">FLAWLESS</span>
       </div>
-      <p class="drag-tip mono-label dim">Swipe receipt sideways to share</p>
-    </div>
+      <h1 id="res-headline">6 / 6 Cleared</h1>
+      <div id="res-lives" class="res-lives"></div>
 
-    <div class="res-primary">
-      <button id="share-btn" class="btn primary">Share Result</button>
-      <button id="again-btn" class="btn secondary">Practice Again</button>
-    </div>
+      <div id="saved-strip" class="saved-strip" hidden>
+        <div class="saved-title">Could have saved you</div>
+        <div id="saved-chips" class="survivor-list"></div>
+      </div>
 
-    <div class="res-tools">
-      <button id="duel-btn" class="text-btn">Duel Link</button>
-      <button id="png-btn" class="text-btn">Save PNG</button>
-      <button id="tag-btn" class="text-btn">Tag</button>
-      <button id="home-btn" class="text-btn">Categories</button>
-    </div>
+      <pre id="share-preview" class="share-preview" aria-label="Share preview"></pre>
 
-    <div id="notice" class="notice" role="status"></div>
+      <div class="res-primary">
+        <button id="share-btn" class="btn primary">Share / Copy</button>
+        <button id="again-btn" class="btn secondary">Play Practice</button>
+      </div>
+      <div id="notice" class="notice" role="status"></div>
+    </div>
 
     <div id="breakdown" class="breakdown">
       <div class="bd-card">
-        <div class="bd-head"><span class="mono-label">RUN LOG</span><span id="bd-summary" class="mono-label dim"></span></div>
-        <div id="bd-jaws" class="bd-jaws"></div>
+        <div class="bd-head"><span class="mono-label">Run Log</span><span id="bd-summary" class="mono-label dim"></span></div>
+        <div id="bd-rounds" class="bd-jaws"></div>
       </div>
       <div class="bd-card">
         <div class="bd-head">
-          <span class="mono-label">THE SURVIVORS</span>
+          <span class="mono-label">All Matching Answers</span>
           <div id="bd-tabs" class="bd-tabs"></div>
         </div>
         <div id="bd-rule-label" class="bd-rule-label"></div>
         <div id="bd-survivors" class="survivor-list"></div>
+      </div>
+    </div>
+
+    <div class="receipt-card">
+      <div class="bd-head">
+        <span class="mono-label">Thermal Receipt</span>
+        <span class="mono-label dim">Swipe sideways to share</span>
+      </div>
+      <div class="receipt-wrap">
+        <div class="slot-lip" aria-hidden="true"></div>
+        <div class="feed">
+          <div id="ticket">
+            <canvas id="paper" width="840" height="1180" role="img"></canvas>
+          </div>
+        </div>
+      </div>
+      <div class="res-tools">
+        <button id="duel-btn" class="text-btn">Duel Link</button>
+        <button id="copy-img-btn" class="text-btn">Copy PNG</button>
+        <button id="png-btn" class="text-btn">Save PNG</button>
+        <button id="tag-btn" class="text-btn">Tag</button>
       </div>
     </div>
   </section>

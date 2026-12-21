@@ -150,6 +150,7 @@ const HEMI_OVERRIDES = {
   'Ecuador': 'S',
 }
 
+const MAJOR_LANGS = ['English', 'French', 'Spanish', 'Arabic']
 const countryByName = new Map()
 const COUNTRIES = geo.map(([name, official]) => {
   const rec = lookup(name, official)
@@ -160,14 +161,20 @@ const COUNTRIES = geo.map(([name, official]) => {
   const lat = rec.latlng?.[0] ?? 0
   const hemisphere = HEMI_OVERRIDES[name] ?? (lat < 0 ? 'S' : 'N')
   const aliases = [...new Set([official, ...(countryAliases[name] || [])].filter(a => a && a !== name))]
+  const rawLangs = rec.languages ? Object.values(rec.languages) : []
+  const langs = MAJOR_LANGS.filter(l => rawLangs.includes(l))
+  const euro = Boolean(rec.currencies?.EUR)
   const entry = {
     name,
     aliases,
+    flag: rec.flag || '',
     region,
     subregion: rec.subregion || region,
     landlocked: !!rec.landlocked,
     borders,
     hemisphere,
+    langs,
+    euro,
     fame: FAMOUS_COUNTRIES.has(name) ? 1 : 0,
   }
   countryByName.set(name, entry)

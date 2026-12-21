@@ -1,22 +1,24 @@
 import {
   CATEGORIES,
+  createAutocomplete,
   createMatcher,
   createVise,
   dailyMeta,
   decodeDuel,
   evaluateGuess,
-  gradeFor,
+  getHint,
+  hasLengthRule,
+  lettersOnly,
+  outcomeBadge,
   randomSeed,
   sanitizeHandle,
-  scoreJaw,
   shareText,
 } from './vise.js'
 import {caption, linkFor, offline, plot, png} from './ticket.js'
 import * as audio from './audio.js'
 
 const $ = s => document.querySelector(s)
-const ROUND_SECONDS = 20
-const READ_MS = 1400
+const MAX_LIVES = 3
 
 const icons = {
   sound: 'M2 9h4l6-5v16l-6-5H2z',
@@ -29,7 +31,7 @@ const icon = id =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[id]}"/>${id === 'sound' ? '<path d="M16 8q4 4 0 8M19 5q7 7 0 14"/>' : ''}</svg>`
 document.querySelectorAll('[data-icon]').forEach(el => (el.innerHTML = icon(el.dataset.icon)))
 
-// Storage helpers
+// Safe storage helpers
 function read(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem('vise:' + key)) ?? fallback
@@ -43,7 +45,7 @@ function save(key, value) {
   } catch {}
 }
 
-// Viewport & mobile keyboard handling
+// Viewport & mobile keyboard detection
 function layout() {
   const v = window.visualViewport
   const height = Math.min(innerHeight, v?.height || innerHeight)
@@ -65,6 +67,7 @@ const ios =
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 let muted = read('muted', false)
 let mediaMode = read('mediaMode', ios && !navigator.audioSession)
+let autocompleteOn = read('autocomplete', true)
 audio.useMedia(mediaMode)
 audio.mute(muted)
 
@@ -85,7 +88,7 @@ $('#sound').onclick = () => {
     audio.unlock({prime: false})
     audio.relay()
   }
-  if (state === 'live' || state === 'reading') focusInput()
+  if (state === 'live') focusInput()
 }
 $('#sound').onpointerdown = e => e.preventDefault()
 
@@ -97,228 +100,161 @@ document.addEventListener('pointerdown', enableOnInteraction)
 document.addEventListener('touchend', enableOnInteraction, {passive: true})
 document.addEventListener('click', enableOnInteraction)
 
-// Reduced motion helper
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 const animate = (el, frames, ms) => {
   if (!reduced && el) el.animate(frames, {duration: ms, easing: 'ease-out'})
 }
-
 const focusInput = () => {
   const el = $('#answer-input')
   if (!el.disabled) el.focus({preventScroll: true})
 }
 
-// Receipt tear clip-paths
+// Receipt tear clip-path
 const teeth = Array.from({length: 73}, (_, i) => `${(i * 100) / 72}% ${i % 2 ? 98.9 : 100}%`)
 document.body.style.setProperty('--tear', `polygon(0 0, ${teeth.join(',')}, 100% 0)`)
 
-// Game state
-let state = 'ready' // ready | reading | live | verifying | cleared | over
+// State
+let state = 'live' // live | verifying | cleared | over
 let daily = dailyMeta()
 let isDailyRun = true
 let activeDuel = null
 let activeCatIdx = daily.categoryIdx
 let activeVise = null
 let activeMatcher = null
-let jawIdx = 0
-let jawMisses = 0
-let jawRecords = []
+let activeAutocomplete = null
+let roundIdx = 0
+let livesLeft = MAX_LIVES
+let hintsUsed = 0
+let roundHintText = ''
+let roundRecords = []
 let usedMap = new Map()
-let totalScore = 0
-let totalTime = 0
-let timeLeft = ROUND_SECONDS
-let jawStartedAt = 0
-let readEndsAt = 0
-let nextBeatAt = 0
+let acResults = []
+let acSelected = -1
+let lastDisplayedPool = 0
+let odometerRaf = 0
 let clearedGuardAt = 0
-let overtook = false
-let currentRun = null
-let noticeTimer = null
-let countdownTimer = null
+let giveUpConfirmTimer = null
 let plateClearTimer = null
 let verifyTimers = []
+let noticeTimer = null
+let currentRun = null
 let modalTestingId = 0
 
 function getStats() {
-  return read('stats', {
+  const s = read('stats', {
     played: 0,
     cleared: 0,
     currentStreak: 0,
     bestStreak: 0,
     lastDailyDay: 0,
-    bestScore: 0,
     byCategory: {},
+    bestByCategory: {},
   })
-}
-
-function showView(view) {
-  $('#ready').hidden = view !== 'ready'
-  $('#play').hidden = view !== 'play'
-  $('#results').hidden = view !== 'results'
-  document.body.classList.toggle('playing', view === 'play')
-  document.body.classList.remove('low')
-  if (view === 'results') window.scrollTo({top: 0})
-}
-
-function updateStreakChip() {
-  const stats = getStats()
-  const chip = $('#streak-chip')
-  if (stats.currentStreak > 0) {
-    chip.hidden = false
-    chip.textContent = `${stats.currentStreak}d`
-    chip.title = `${stats.currentStreak}-day daily streak`
-  } else {
-    chip.hidden = true
-  }
-}
-
-function updateModeBadge() {
-  const badge = $('#mode')
-  if (state === 'ready') {
-    if (activeDuel) {
-      badge.textContent = 'DUEL'
-      badge.className = 'badge daily'
-    } else {
-      badge.textContent = `DAILY #${daily.dayNum}`
-      badge.className = 'badge daily'
-    }
-  } else if (activeDuel) {
-    badge.textContent = activeDuel.handle ? `VS ${activeDuel.handle}` : 'DUEL'
-    badge.className = 'badge daily'
-  } else if (isDailyRun) {
-    badge.textContent = `DAILY #${daily.dayNum}`
-    badge.className = 'badge daily'
-  } else {
-    badge.textContent = 'PRACTICE'
-    badge.className = 'badge'
-  }
+  if (!s.bestByCategory) s.bestByCategory = {}
+  if (!s.byCategory) s.byCategory = {}
+  return s
 }
 
 function clearTimers() {
   clearTimeout(plateClearTimer)
+  clearTimeout(giveUpConfirmTimer)
+  cancelAnimationFrame(odometerRaf)
   for (const t of verifyTimers) clearTimeout(t)
   verifyTimers = []
 }
 
-function formatCountdown(ms) {
-  const s = Math.max(0, Math.floor(ms / 1000))
-  const h = String(Math.floor(s / 3600)).padStart(2, '0')
-  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
-  const sec = String(s % 60).padStart(2, '0')
-  return `NEXT ${h}:${m}:${sec}`
+function showView(view) {
+  $('#play').hidden = view !== 'play'
+  $('#results').hidden = view !== 'results'
+  if (view === 'results') window.scrollTo({top: 0})
 }
 
-function renderCatGrid() {
-  const grid = $('#cat-grid')
-  grid.replaceChildren()
-  CATEGORIES.forEach((cat, idx) => {
-    const btn = document.createElement('button')
-    btn.className = 'cat-tile' + (!activeDuel && idx === activeCatIdx ? ' active' : '')
-    btn.innerHTML = `<b>${cat.title}</b><span>${cat.items.length} items</span>`
-    btn.onclick = () => {
-      activeDuel = null
-      if (location.hash && !offline) history.replaceState(null, '', location.href.split('#')[0])
-      startGame({categoryIdx: idx, seed: randomSeed(), dailyRun: false})
-    }
-    grid.append(btn)
-  })
-}
-
-function goHome() {
-  clearTimers()
-  daily = dailyMeta()
-  state = 'ready'
-  updateModeBadge()
-  updateStreakChip()
-  showView('ready')
-
-  const cat = activeDuel ? CATEGORIES[activeDuel.categoryIdx] : CATEGORIES[daily.categoryIdx]
-  activeCatIdx = activeDuel ? activeDuel.categoryIdx : daily.categoryIdx
-
-  const banner = $('#duel-banner')
-  const doneCard = $('#daily-done-card')
-  const startBtn = $('#start-btn')
-  const viewDailyBtn = $('#view-daily-btn')
-  const countdownEl = $('#ready-countdown')
-
+function updateModeButton() {
+  const btn = $('#mode-btn')
   if (activeDuel) {
-    banner.hidden = false
-    const who = activeDuel.handle ? `${activeDuel.handle}` : 'Your friend'
-    banner.innerHTML = `<div><strong>Duel: Beat ${who}</strong><span>${activeDuel.cleared}/6 jaws · ${activeDuel.score} pts · ${activeDuel.time.toFixed(1)}s</span></div><button id="clear-duel" class="text-btn">Exit</button>`
-    $('#clear-duel').onclick = () => {
-      activeDuel = null
-      if (location.hash && !offline) history.replaceState(null, '', location.href.split('#')[0])
-      goHome()
-    }
-    $('#ready-kicker').textContent = `DUEL · SEED ${activeDuel.seed}`
-    countdownEl.textContent = ''
-    doneCard.hidden = true
-    viewDailyBtn.hidden = true
-    startBtn.textContent = 'ACCEPT DUEL'
-    startBtn.onclick = () =>
-      startGame({
-        categoryIdx: activeDuel.categoryIdx,
-        seed: activeDuel.seed,
-        dailyRun: false,
-        duel: activeDuel,
-      })
+    btn.textContent = `${activeDuel.handle ? 'vs ' + activeDuel.handle : 'Duel'} ▾`
+    btn.className = 'mode-btn daily'
+  } else if (isDailyRun) {
+    btn.textContent = `Daily #${daily.dayNum} ▾`
+    btn.className = 'mode-btn daily'
   } else {
-    banner.hidden = true
-    $('#ready-kicker').textContent = `DAILY #${daily.dayNum}`
-    const dailySaved = read('daily:' + daily.dayNum, null)
-    if (dailySaved) {
-      doneCard.hidden = false
-      doneCard.innerHTML = `<div><span>DAILY #${daily.dayNum} LOCKED</span><strong>${dailySaved.won ? '6/6 CLEARED' : `JAW ${dailySaved.cleared}/6`} · ${dailySaved.score} PTS</strong></div><span class="mono-label">${dailySaved.grade}</span>`
-      startBtn.textContent = 'PLAY PRACTICE VISE'
-      startBtn.onclick = () =>
-        startGame({categoryIdx: Math.floor(Math.random() * CATEGORIES.length), seed: randomSeed(), dailyRun: false})
-      viewDailyBtn.hidden = false
-      viewDailyBtn.onclick = () => showResults(dailySaved)
-    } else {
-      doneCard.hidden = true
-      viewDailyBtn.hidden = true
-      startBtn.textContent = 'START DAILY VISE'
-      startBtn.onclick = () => startGame({categoryIdx: daily.categoryIdx, seed: daily.seed, dailyRun: true})
-    }
-    countdownEl.textContent = formatCountdown(daily.nextUtc - Date.now())
+    btn.textContent = `Practice · ${CATEGORIES[activeCatIdx]?.short || ''} ▾`
+    btn.className = 'mode-btn'
   }
+}
 
-  $('#ready-title').textContent = cat.title
-  $('#ready-count').textContent = cat.items.length
-  renderCatGrid()
-
-  clearInterval(countdownTimer)
-  countdownTimer = setInterval(() => {
-    if (state !== 'ready' || activeDuel) return
-    $('#ready-countdown').textContent = formatCountdown(daily.nextUtc - Date.now())
-  }, 1000)
+function setFeedback(text, kind = '') {
+  const el = $('#feedback')
+  el.textContent = text
+  el.className = 'feedback' + (kind ? ' ' + kind : '')
 }
 
 function setJawClamp(poolCount, totalCount) {
   const ratio = Math.log(Math.max(1, poolCount)) / Math.log(Math.max(2, totalCount))
-  // 0.0 -> 39% each jaw (narrow center aperture); 1.0 -> 4% each jaw (wide open)
-  const pct = Math.max(4, Math.min(39, Math.round(4 + (1 - ratio) * 35)))
+  const pct = Math.max(4, Math.min(37, Math.round(4 + (1 - ratio) * 33)))
   const chamber = $('#chamber')
-  chamber.style.setProperty('--jaw', pct + '%')
-  chamber.classList.toggle('tight', poolCount <= 10)
-  chamber.classList.remove('crushed')
+  chamber.style.setProperty('--jaw-base', pct + '%')
+  chamber.classList.remove('crushed', 'recoil')
 }
 
-function renderJawRail() {
-  const rail = $('#jaw-rail')
+function animatePoolCount(from, to) {
+  cancelAnimationFrame(odometerRaf)
+  const el = $('#pool-readout')
+  if (reduced || from === to || !from) {
+    el.textContent = to
+    lastDisplayedPool = to
+    return
+  }
+  const duration = 300
+  const start = performance.now()
+  let lastTickStep = -1
+  const step = now => {
+    const p = Math.min(1, (now - start) / duration)
+    const eased = 1 - (1 - p) ** 3
+    el.textContent = Math.round(from + (to - from) * eased)
+    const tickStep = Math.floor(p * 4)
+    if (tickStep > lastTickStep && p < 1) {
+      lastTickStep = tickStep
+      audio.tick()
+    }
+    if (p < 1) {
+      odometerRaf = requestAnimationFrame(step)
+    } else {
+      el.textContent = to
+      lastDisplayedPool = to
+    }
+  }
+  odometerRaf = requestAnimationFrame(step)
+}
+
+function renderLives(popIndex = -1) {
+  const el = $('#lives')
+  el.replaceChildren()
+  el.setAttribute('aria-label', `${livesLeft} ${livesLeft === 1 ? 'life' : 'lives'} remaining`)
+  for (let i = 0; i < MAX_LIVES; i++) {
+    const span = document.createElement('span')
+    const alive = i < livesLeft
+    span.className = 'life-dot' + (alive ? '' : ' lost') + (i === popIndex ? ' pop' : '')
+    span.textContent = alive ? '♥' : '♡'
+    el.append(span)
+  }
+}
+
+function renderRoundRail() {
+  const rail = $('#round-rail')
   rail.replaceChildren()
   for (let i = 0; i < 6; i++) {
     const pip = document.createElement('div')
-    pip.className = 'jaw-pip'
+    pip.className = 'round-pip'
     pip.textContent = i + 1
-    if (i < jawRecords.length) {
-      pip.classList.add(jawRecords[i].cleared ? 'cleared' : 'crushed')
-    } else if (i === jawIdx && state !== 'over') {
+    if (i < roundRecords.length) {
+      pip.classList.add(roundRecords[i].cleared ? 'cleared' : 'crushed')
+    } else if (i === roundIdx && state !== 'over') {
       pip.classList.add('active')
     }
     if (activeDuel && activeDuel.cleared > 0 && i === activeDuel.cleared - 1) {
       pip.classList.add('rival-pin')
-      pip.title = `Challenger reached Jaw ${activeDuel.cleared}`
+      pip.title = `Challenger reached Round ${activeDuel.cleared}`
     }
     rail.append(pip)
   }
@@ -332,17 +268,14 @@ function updateRivalBar() {
   }
   bar.hidden = false
   const name = activeDuel.handle || 'RIVAL'
-  $('#rival-label').textContent = `VS ${name} · ${activeDuel.cleared}/6 · ${activeDuel.score} PTS`
-  const clearedNow = jawRecords.filter(r => r.cleared).length
+  const hearts = '♥'.repeat(activeDuel.livesLeft) + '♡'.repeat(MAX_LIVES - activeDuel.livesLeft)
+  $('#rival-label').textContent = `VS ${name} · ${activeDuel.cleared}/6 · ${hearts}`
+  const clearedNow = roundRecords.filter(r => r.cleared).length
   const statusEl = $('#rival-status')
-  if (clearedNow > activeDuel.cleared || (clearedNow === activeDuel.cleared && totalScore > activeDuel.score)) {
-    statusEl.textContent = 'AHEAD!'
+  if (clearedNow > activeDuel.cleared || (clearedNow === activeDuel.cleared && livesLeft > activeDuel.livesLeft)) {
+    statusEl.textContent = 'AHEAD'
     statusEl.className = 'rival-status ahead'
-    if (!overtook) {
-      overtook = true
-      setFeedback(`Passed ${name}!`, 'ok')
-    }
-  } else if (clearedNow === activeDuel.cleared && totalScore === activeDuel.score) {
+  } else if (clearedNow === activeDuel.cleared) {
     statusEl.textContent = 'TIED'
     statusEl.className = 'rival-status'
   } else {
@@ -351,22 +284,32 @@ function updateRivalBar() {
   }
 }
 
+// Render ONLY filter rules (jaws[1..roundIdx]) — no redundant base category card!
 function renderRules({revealNew = true} = {}) {
+  const guide = $('#passive-guide')
   const list = $('#rules')
   list.replaceChildren()
-  for (let i = 0; i <= jawIdx; i++) {
+  if (roundIdx === 0) {
+    guide.hidden = false
+    const noun = activeVise.category.plural.replace(/s$/, '')
+    const singular = activeVise.category.id === 'countries' ? 'country' : activeVise.category.id === 'films' ? 'movie' : noun
+    guide.innerHTML = `Pick any ${singular} to start. Each round adds one tighter rule — <strong>3 lives</strong>, no repeats.`
+    return
+  }
+  guide.hidden = true
+  for (let i = 1; i <= roundIdx; i++) {
     const jaw = activeVise.jaws[i]
     const plate = document.createElement('div')
     plate.className = 'rule-plate'
-    plate.dataset.idx = i
-    if (revealNew && i === jawIdx && i > 0) plate.classList.add('is-new')
+    plate.dataset.jawIdx = i
+    if (revealNew && i === roundIdx) plate.classList.add('is-new')
     plate.innerHTML = `
-      <span class="rule-idx">0${i + 1}</span>
+      <span class="rule-idx">0${i}</span>
       <div class="rule-body">
         <div class="rule-label">${jaw.rule.label}</div>
         <div class="rule-reason" hidden></div>
       </div>
-      ${revealNew && i === jawIdx && i > 0 ? '<span class="rule-tag">NEW</span>' : ''}
+      ${revealNew && i === roundIdx ? '<span class="rule-tag">NEW</span>' : ''}
       <span class="rule-stamp" aria-hidden="true"></span>
     `
     list.append(plate)
@@ -390,336 +333,462 @@ function renderUsedStrip() {
   }
 }
 
-function setFeedback(text, kind = '') {
-  const el = $('#feedback')
-  el.textContent = text
-  el.className = 'feedback' + (kind ? ' ' + kind : '')
+function updateLenBadge() {
+  const badge = $('#len-badge')
+  if (!activeVise || !hasLengthRule(activeVise, roundIdx)) {
+    badge.hidden = true
+    return
+  }
+  const n = lettersOnly($('#answer-input').value).length
+  badge.hidden = false
+  badge.textContent = `${n} ${n === 1 ? 'letter' : 'letters'}`
 }
 
-function updateTimerUI() {
-  $('#timer-readout').textContent = `${Math.max(0, timeLeft).toFixed(1)}s`
-  $('#bar').style.transform = `scaleX(${Math.max(0, Math.min(1, timeLeft / ROUND_SECONDS))})`
-  document.body.classList.toggle('low', state === 'live' && timeLeft <= 5 && timeLeft > 0)
+function updateHintUI() {
+  const btn = $('#hint-btn')
+  const banner = $('#hint-banner')
+  const left = Math.max(0, 1 - hintsUsed)
+  btn.disabled = left === 0
+  btn.textContent = left ? 'Hint (1)' : 'Hint used'
+  if (roundHintText) {
+    banner.hidden = false
+    banner.innerHTML = `Hint: <strong>${roundHintText}</strong>`
+  } else {
+    banner.hidden = true
+    banner.textContent = ''
+  }
+}
+
+function resetGiveUpBtn() {
+  clearTimeout(giveUpConfirmTimer)
+  const btn = $('#giveup-btn')
+  btn.dataset.armed = ''
+  btn.textContent = 'Give up'
+  btn.classList.remove('confirm')
+}
+
+// Autocomplete dropdown (unfiltered category items — zero spoilers)
+function closeAutocomplete() {
+  acResults = []
+  acSelected = -1
+  const list = $('#ac-list')
+  list.hidden = true
+  list.replaceChildren()
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]))
+}
+
+function renderAutocomplete(query) {
+  if (!autocompleteOn || state !== 'live' || !query.trim() || !activeAutocomplete) {
+    closeAutocomplete()
+    return
+  }
+  acResults = activeAutocomplete(query, 6)
+  acSelected = -1
+  const list = $('#ac-list')
+  if (!acResults.length) {
+    closeAutocomplete()
+    return
+  }
+  list.replaceChildren()
+  acResults.forEach((hit, i) => {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'ac-item' + (usedMap.has(hit.item.name) ? ' used' : '')
+    btn.setAttribute('role', 'option')
+    btn.dataset.idx = i
+
+    let nameHtml = escapeHtml(hit.item.name)
+    if (hit.matchStart >= 0 && hit.matchLen > 0) {
+      const a = escapeHtml(hit.item.name.slice(0, hit.matchStart))
+      const b = escapeHtml(hit.item.name.slice(hit.matchStart, hit.matchStart + hit.matchLen))
+      const c = escapeHtml(hit.item.name.slice(hit.matchStart + hit.matchLen))
+      nameHtml = `${a}<mark>${b}</mark>${c}`
+    }
+
+    const flag = hit.item.flag ? `<span class="ac-flag" aria-hidden="true">${hit.item.flag}</span>` : ''
+    const sub = usedMap.has(hit.item.name)
+      ? `Used R${usedMap.get(hit.item.name)}`
+      : hit.matchedAlias
+        ? escapeHtml(hit.matchedAlias)
+        : ''
+    btn.innerHTML = `<span class="ac-name">${flag}<span>${nameHtml}</span></span>${sub ? `<span class="ac-sub">${sub}</span>` : ''}`
+    btn.onmousedown = e => e.preventDefault() // keep input focus for touch/click
+    btn.onclick = () => selectAutocompleteItem(i)
+    list.append(btn)
+  })
+  list.hidden = false
+}
+
+function selectAutocompleteItem(idx) {
+  const hit = acResults[idx]
+  if (!hit) return
+  const input = $('#answer-input')
+  input.value = hit.item.name
+  closeAutocomplete()
+  updateLenBadge()
+  setFeedback('Press Enter or Guess to submit')
+  input.focus({preventScroll: true})
+}
+
+function highlightAcRow() {
+  document.querySelectorAll('#ac-list .ac-item').forEach((el, i) => {
+    el.classList.toggle('selected', i === acSelected)
+  })
+}
+
+function formatReasonHtml(rule, reason) {
+  const safe = escapeHtml(reason)
+  if (rule.id.startsWith('no-')) {
+    const ch = rule.id.slice(3)
+    return safe.replace(`&quot;${ch}&quot;`, `<strong>"${ch}"</strong>`).replace(`"${ch}"`, `<strong>"${ch}"</strong>`)
+  }
+  return safe
 }
 
 function startGame({categoryIdx, seed, dailyRun = false, duel = null}) {
   clearTimers()
-  clearInterval(countdownTimer)
-  audio.prepareRound()
+  closeAutocomplete()
+  resetGiveUpBtn()
   isDailyRun = dailyRun
   activeDuel = duel
   activeCatIdx = categoryIdx
   activeVise = createVise(categoryIdx, seed)
   activeMatcher = createMatcher(activeVise.category.items)
-  jawIdx = 0
-  jawRecords = []
+  activeAutocomplete = createAutocomplete(activeVise.category.items)
+  roundIdx = 0
+  livesLeft = MAX_LIVES
+  hintsUsed = 0
+  roundHintText = ''
+  roundRecords = []
   usedMap = new Map()
-  totalScore = 0
-  totalTime = 0
-  overtook = false
+  lastDisplayedPool = 0
   currentRun = null
 
-  updateModeBadge()
+  audio.prepareRound()
+  updateModeButton()
   $('#play-cat').textContent = activeVise.category.title
   $('#answer-input').placeholder = activeVise.category.placeholder
-  $('#score-readout').textContent = '0'
+  $('#pool-noun').textContent = `${activeVise.category.plural} fit`
   showView('play')
-  openJaw(0)
+  openRound(0)
 }
 
-function openJaw(idx) {
+function openRound(idx) {
   clearTimers()
-  jawIdx = idx
-  jawMisses = 0
-  timeLeft = ROUND_SECONDS
-  state = 'reading'
-  readEndsAt = performance.now() + READ_MS
-  jawStartedAt = 0
-  nextBeatAt = 0
+  closeAutocomplete()
+  resetGiveUpBtn()
+  roundIdx = idx
+  roundHintText = ''
+  state = 'live'
 
-  const jaw = activeVise.jaws[jawIdx]
+  const jaw = activeVise.jaws[roundIdx]
+  const chamber = $('#chamber')
   $('#dock').hidden = false
   $('#cleared-panel').hidden = true
   $('#answer-input').disabled = false
   $('#answer-input').value = ''
   $('#enter').disabled = false
-  $('#pool-readout').textContent = jaw.poolCount
-  $('#jaw-sub').textContent = `JAW ${jawIdx + 1} OF 6`
+  $('#round-sub').textContent = `Round ${roundIdx + 1} of 6`
   setJawClamp(jaw.poolCount, activeVise.jaws[0].poolCount)
-  renderJawRail()
+  if (idx === 0) {
+    $('#pool-readout').textContent = jaw.poolCount
+    lastDisplayedPool = jaw.poolCount
+  } else {
+    animatePoolCount(lastDisplayedPool, jaw.poolCount)
+    chamber.classList.remove('slam')
+    void chamber.offsetWidth
+    chamber.classList.add('slam')
+    audio.clamp(roundIdx)
+  }
+  renderLives()
+  renderRoundRail()
   updateRivalBar()
   renderRules({revealNew: true})
   renderUsedStrip()
-  updateTimerUI()
-  setFeedback(jawIdx === 0 ? 'Name any valid answer' : 'New rule clamped — read it')
-  if (jawIdx > 0) audio.clamp()
+  updateLenBadge()
+  updateHintUI()
+  setFeedback(roundIdx === 0 ? 'Type or pick from the list' : 'New rule clamped — pick an answer that fits all rules')
   if (!matchMedia('(pointer:coarse)').matches) focusInput()
 }
 
-function activateClock() {
-  if (state !== 'reading') return
-  state = 'live'
-  jawStartedAt = performance.now()
-  setFeedback('Clock running')
-}
-
-function tick(now) {
-  requestAnimationFrame(tick)
-  if (state === 'reading') {
-    if (now >= readEndsAt) activateClock()
-    return
-  }
-  if (state !== 'live') return
-  const elapsed = (now - jawStartedAt) / 1000
-  timeLeft = Math.max(0, ROUND_SECONDS - elapsed)
-  updateTimerUI()
-  if (timeLeft <= 5 && timeLeft > 0 && now >= nextBeatAt) {
-    nextBeatAt = now + 460 + timeLeft * 75
-    audio.heart()
-    animate($('#alarm'), [{opacity: 0.65}, {opacity: 0}], 280)
-  }
-  if (timeLeft <= 0) {
-    handleCrush()
-  }
-}
-requestAnimationFrame(tick)
-
 $('#answer-input').oninput = () => {
   audio.unlock({prime: false})
-  if (state === 'reading' && $('#answer-input').value.trim()) {
-    activateClock()
+  updateLenBadge()
+  renderAutocomplete($('#answer-input').value)
+}
+
+$('#answer-input').onkeydown = e => {
+  if ($('#ac-list').hidden || !acResults.length) return
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    acSelected = (acSelected + 1) % acResults.length
+    highlightAcRow()
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    acSelected = acSelected <= 0 ? acResults.length - 1 : acSelected - 1
+    highlightAcRow()
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    closeAutocomplete()
+  } else if (e.key === 'Enter' && acSelected >= 0) {
+    e.preventDefault()
+    selectAutocompleteItem(acSelected)
   }
 }
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.input-wrap')) closeAutocomplete()
+})
 
 function flashWell(kind) {
   const well = $('.well')
   well.classList.remove('flash-bad', 'flash-warn')
   void well.offsetWidth
   well.classList.add(kind === 'warn' ? 'flash-warn' : 'flash-bad')
-  setTimeout(() => well.classList.remove('flash-bad', 'flash-warn'), 420)
+  setTimeout(() => well.classList.remove('flash-bad', 'flash-warn'), 400)
 }
 
 function clearPlateFeedback() {
   document.querySelectorAll('.rule-plate').forEach(p => {
     p.classList.remove('pass', 'fail')
-    const reason = p.querySelector('.rule-reason')
-    if (reason) {
-      reason.hidden = true
-      reason.textContent = ''
+    const r = p.querySelector('.rule-reason')
+    if (r) {
+      r.hidden = true
+      r.textContent = ''
     }
-    const stamp = p.querySelector('.rule-stamp')
-    if (stamp) stamp.textContent = ''
+    const st = p.querySelector('.rule-stamp')
+    if (st) st.textContent = ''
   })
 }
 
 $('#guess-form').onsubmit = e => {
   e.preventDefault()
-  if (state !== 'reading' && state !== 'live') return
+  if (state !== 'live') return
   const input = $('#answer-input')
   const raw = input.value.trim()
   if (!raw) return
   audio.unlock({prime: false})
-  if (state === 'reading') activateClock()
-  const now = performance.now()
-  timeLeft = Math.max(0, ROUND_SECONDS - (now - jawStartedAt) / 1000)
-  if (timeLeft <= 0) {
-    handleCrush()
-    return
-  }
-  updateTimerUI()
+  closeAutocomplete()
+  resetGiveUpBtn()
 
-  const res = evaluateGuess(raw, activeVise, jawIdx, activeMatcher, usedMap)
+  const res = evaluateGuess(raw, activeVise, roundIdx, activeMatcher, usedMap)
   clearTimeout(plateClearTimer)
   clearPlateFeedback()
 
+  // Unknown string -> never costs a life, preserves text!
   if (res.status === 'unknown') {
-    jawMisses++
     audio.unknown()
     flashWell('bad')
-    animate($('#guess-form'), [0, -7, 6, -4, 2, 0].map(x => ({transform: `translateX(${x}px)`})), 240)
-    setFeedback(`"${raw.slice(0, 22)}" not recognized — fix spelling`, 'bad')
-    // Keep text so players can fix a typo immediately
+    animate($('#guess-form'), [0, -6, 5, -3, 0].map(x => ({transform: `translateX(${x}px)`})), 220)
+    setFeedback(`"${raw.slice(0, 24)}" isn't in this list — 0 lives lost`, 'bad')
     input.focus({preventScroll: true})
     input.select()
     return
   }
 
+  // Repeat -> never costs a life!
   if (res.status === 'repeat') {
-    jawMisses++
     audio.reject()
     flashWell('warn')
     input.value = ''
-    setFeedback(`${res.item.name} already used on Jaw ${res.usedOnJaw}`, 'warn')
+    updateLenBadge()
+    setFeedback(`${res.item.name} was already used in Round ${res.usedOnJaw} — 0 lives lost`, 'warn')
     focusInput()
     return
   }
 
+  // Valid item that breaks an active rule -> costs 1 life!
   if (res.status === 'violated') {
-    jawMisses++
-    audio.reject()
+    livesLeft = Math.max(0, livesLeft - 1)
     flashWell('bad')
     input.value = ''
-    const plates = [...document.querySelectorAll('.rule-plate')]
+    updateLenBadge()
+    renderLives(livesLeft)
+    updateRivalBar()
+
     for (const pi of res.passedRules) {
-      plates[pi]?.classList.add('pass')
-      const st = plates[pi]?.querySelector('.rule-stamp')
-      if (st) st.textContent = '✓'
+      const p = document.querySelector(`.rule-plate[data-jaw-idx="${pi}"]`)
+      if (!p) continue
+      p.classList.add('pass')
+      p.querySelector('.rule-stamp').textContent = '✓'
     }
     for (const fail of res.failedRules) {
-      const p = plates[fail.index]
+      const p = document.querySelector(`.rule-plate[data-jaw-idx="${fail.index}"]`)
       if (!p) continue
       p.classList.add('fail')
       const rEl = p.querySelector('.rule-reason')
-      if (rEl) {
-        rEl.textContent = fail.reason
-        rEl.hidden = false
-      }
-      const st = p.querySelector('.rule-stamp')
-      if (st) st.textContent = '✗'
+      rEl.innerHTML = formatReasonHtml(fail.rule, fail.reason)
+      rEl.hidden = false
+      p.querySelector('.rule-stamp').textContent = '✗'
     }
+
+    if (livesLeft <= 0) {
+      audio.crush()
+      $('#chamber').classList.add('crushed')
+      $('#round-sub').textContent = 'Out of lives'
+      setFeedback(`${res.item.name} broke a rule — out of lives!`, 'bad')
+      animate($('#alarm'), [{opacity: 0.85}, {opacity: 0.15}, {opacity: 0.5}, {opacity: 0}], 560)
+      input.disabled = true
+      $('#enter').disabled = true
+      roundRecords.push({
+        round: roundIdx + 1,
+        ruleLabel: activeVise.jaws[roundIdx].rule.label,
+        poolCount: activeVise.jaws[roundIdx].poolCount,
+        answer: null,
+        cleared: false,
+      })
+      renderRoundRail()
+      finishRun(false, 'crushed')
+      return
+    }
+
+    audio.reject()
+    animate($('#alarm'), [{opacity: 0.45}, {opacity: 0}], 240)
     const first = res.failedRules[0]
     setFeedback(
-      res.failedRules.length > 1
-        ? `${res.item.name} broke ${res.failedRules.length} rules`
-        : first.reason,
+      `${res.failedRules.length > 1 ? `${res.item.name} broke ${res.failedRules.length} rules` : first.reason} · ${livesLeft} ${livesLeft === 1 ? 'life' : 'lives'} left`,
       'bad',
     )
     plateClearTimer = setTimeout(() => {
       if (state === 'live') clearPlateFeedback()
-    }, 2800)
+    }, 3400)
     focusInput()
     return
   }
 
-  // Valid answer! Freeze clock and run sequential rule-stamp verification.
+  // Valid answer!
   state = 'verifying'
-  document.body.classList.remove('low')
-  const jawElapsed = Math.max(0.1, ROUND_SECONDS - timeLeft)
-  const pts = scoreJaw(timeLeft, jawMisses)
+  $('#chamber').classList.add('recoil')
   input.value = ''
   input.disabled = true
   $('#enter').disabled = true
-  setFeedback(`Verifying ${res.item.name}…`, 'ok')
+  updateLenBadge()
+  setFeedback(`${res.item.name} fits!`, 'ok')
 
   const plates = [...document.querySelectorAll('.rule-plate')]
-  const stepMs = reduced ? 0 : 105
-  plates.forEach((p, i) => {
-    const t = setTimeout(() => {
-      p.classList.remove('is-new')
-      const tag = p.querySelector('.rule-tag')
-      if (tag) tag.remove()
-      p.classList.add('pass')
-      const st = p.querySelector('.rule-stamp')
-      if (st) st.textContent = '✓'
-      audio.stamp(i)
-    }, i * stepMs)
-    verifyTimers.push(t)
-  })
+  const stepMs = reduced ? 0 : 100
+  if (plates.length === 0) {
+    audio.stamp(0)
+  } else {
+    plates.forEach((p, i) => {
+      const t = setTimeout(() => {
+        p.classList.remove('is-new')
+        p.querySelector('.rule-tag')?.remove()
+        p.classList.add('pass')
+        p.querySelector('.rule-stamp').textContent = '✓'
+        audio.stamp(i)
+      }, i * stepMs)
+      verifyTimers.push(t)
+    })
+  }
 
-  const doneDelay = plates.length * stepMs + (reduced ? 60 : 200)
+  const doneDelay = Math.max(1, plates.length) * stepMs + (reduced ? 50 : 180)
   const finishTimer = setTimeout(() => {
-    usedMap.set(res.item.name, jawIdx + 1)
-    totalScore += pts.total
-    totalTime += jawElapsed
-    jawRecords.push({
-      jaw: jawIdx + 1,
-      ruleLabel: activeVise.jaws[jawIdx].rule.label,
-      poolCount: activeVise.jaws[jawIdx].poolCount,
+    usedMap.set(res.item.name, roundIdx + 1)
+    roundRecords.push({
+      round: roundIdx + 1,
+      ruleLabel: activeVise.jaws[roundIdx].rule.label,
+      poolCount: activeVise.jaws[roundIdx].poolCount,
       answer: res.item.name,
       cleared: true,
-      misses: jawMisses,
-      time: +jawElapsed.toFixed(1),
-      score: pts.total,
-      breakdown: pts,
     })
-    $('#score-readout').textContent = totalScore
-    renderJawRail()
+    renderRoundRail()
     updateRivalBar()
 
-    if (jawIdx === 5) {
+    if (roundIdx === 5) {
       audio.victory()
-      finishRun(true)
+      finishRun(true, 'cleared')
     } else {
-      audio.clear()
-      showJawCleared(res.item.name, pts, activeVise.jaws[jawIdx].poolCount)
+      audio.clear(roundIdx)
+      showRoundCleared(res.item.name, activeVise.jaws[roundIdx].poolCount)
     }
   }, doneDelay)
   verifyTimers.push(finishTimer)
 }
 
-function showJawCleared(answerName, pts, poolCount) {
+function showRoundCleared(answerName, poolCount) {
   state = 'cleared'
-  clearedGuardAt = performance.now() + 350
+  clearedGuardAt = performance.now() + 300
   $('#dock').hidden = true
   $('#cleared-panel').hidden = false
   $('#cleared-answer').textContent = answerName
-  $('#cleared-total').textContent = `+${pts.total}`
-  const parts = [`${pts.base} base`, `+${pts.speed} speed`, pts.clean ? `+${pts.clean} clean` : '0 clean']
-  const poolNote =
-    jawIdx === 0
-      ? `${poolCount} possible answers`
-      : `1 of ${poolCount} survivor${poolCount === 1 ? '' : 's'}`
-  $('#cleared-meta').textContent = `${parts.join(' · ')}  —  ${poolNote}`
-  $('#next-jaw-btn').textContent = `NEXT JAW (${jawIdx + 2}/6) →`
+  $('#cleared-meta').textContent =
+    roundIdx === 0
+      ? `All ${poolCount} ${activeVise.category.plural} fit`
+      : `1 of ${poolCount} that fit`
+  $('#next-round-btn').textContent = `Next Round (${roundIdx + 2}/6) →`
 }
 
-$('#next-jaw-btn').onclick = () => {
+$('#next-round-btn').onclick = () => {
   if (state !== 'cleared') return
-  openJaw(jawIdx + 1)
+  openRound(roundIdx + 1)
 }
 
-function handleCrush() {
-  if (state === 'over') return
-  state = 'over'
-  document.body.classList.remove('low')
+$('#hint-btn').onclick = () => {
+  if (state !== 'live' || hintsUsed >= 1) return
+  const hint = getHint(activeVise, roundIdx, usedMap)
+  if (!hint) return
+  hintsUsed = 1
+  roundHintText = hint.text
+  updateHintUI()
+  audio.autocorrect()
+  setFeedback('Hint revealed — 1 per run', 'warn')
+  focusInput()
+}
+
+$('#giveup-btn').onclick = () => {
+  if (state !== 'live') return
+  const btn = $('#giveup-btn')
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1'
+    btn.textContent = 'Sure? Give up'
+    btn.classList.add('confirm')
+    clearTimeout(giveUpConfirmTimer)
+    giveUpConfirmTimer = setTimeout(resetGiveUpBtn, 3200)
+    return
+  }
+  resetGiveUpBtn()
+  closeAutocomplete()
   audio.crush()
   $('#answer-input').disabled = true
   $('#enter').disabled = true
   $('#chamber').classList.add('crushed')
-  $('#jaw-sub').textContent = 'CRUSHED'
-  setFeedback("Time's up — crushed!", 'bad')
-  animate($('#alarm'), [{opacity: 0.9}, {opacity: 0.15}, {opacity: 0.65}, {opacity: 0}], 650)
-
-  totalTime += ROUND_SECONDS
-  jawRecords.push({
-    jaw: jawIdx + 1,
-    ruleLabel: activeVise.jaws[jawIdx].rule.label,
-    poolCount: activeVise.jaws[jawIdx].poolCount,
+  roundRecords.push({
+    round: roundIdx + 1,
+    ruleLabel: activeVise.jaws[roundIdx].rule.label,
+    poolCount: activeVise.jaws[roundIdx].poolCount,
     answer: null,
     cleared: false,
-    misses: jawMisses,
-    time: ROUND_SECONDS,
-    score: 0,
   })
-  renderJawRail()
-  finishRun(false)
+  renderRoundRail()
+  finishRun(false, 'gave_up')
 }
 
-function finishRun(won) {
+function finishRun(won, endReason) {
   state = 'over'
-  const clearedCount = jawRecords.filter(r => r.cleared).length
-  const grade = gradeFor(clearedCount, totalScore)
-  const timeRounded = +totalTime.toFixed(1)
-  const clearedPools = jawRecords.filter(r => r.cleared).map(r => r.poolCount)
+  const clearedCount = roundRecords.filter(r => r.cleared).length
+  const badge = outcomeBadge(clearedCount, livesLeft, hintsUsed)
+  const clearedPools = roundRecords.filter(r => r.cleared).map(r => r.poolCount)
   const tightest = clearedPools.length ? Math.min(...clearedPools) : null
 
-  // Compute duel verdict
   let verdict = null
   if (activeDuel) {
     const cmp =
       clearedCount - activeDuel.cleared ||
-      totalScore - activeDuel.score ||
-      activeDuel.time - timeRounded
+      livesLeft - activeDuel.livesLeft ||
+      activeDuel.hintsUsed - hintsUsed
     verdict = cmp > 0 ? 'DUEL WON' : cmp === 0 ? 'DEAD HEAT' : 'DUEL LOST'
   }
 
-  // Update stats & daily streak
   const stats = getStats()
   stats.played++
   if (won) stats.cleared++
-  if (totalScore > stats.bestScore) stats.bestScore = totalScore
   const catId = activeVise.category.id
   stats.byCategory[catId] = (stats.byCategory[catId] || 0) + 1
+  stats.bestByCategory[catId] = Math.max(stats.bestByCategory[catId] ?? -1, clearedCount)
 
   let streak = stats.currentStreak
   if (isDailyRun && !activeDuel) {
@@ -730,7 +799,6 @@ function finishRun(won) {
     stats.lastDailyDay = daily.dayNum
   }
   save('stats', stats)
-  updateStreakChip()
 
   const run = {
     categoryIdx: activeVise.categoryIdx,
@@ -738,26 +806,24 @@ function finishRun(won) {
     seed: activeVise.seed,
     daily: isDailyRun && !activeDuel ? daily.dayNum : null,
     won,
+    endReason,
     cleared: clearedCount,
-    score: totalScore,
-    time: timeRounded,
-    grade,
+    livesLeft,
+    hintsUsed,
+    badge,
     tightest,
     streak: isDailyRun && !activeDuel ? streak : 0,
     handle: sanitizeHandle(read('handle', '')),
     verdict,
     pools: activeVise.jaws.map(j => j.poolCount),
     jaws: activeVise.jaws.map((j, i) => {
-      const rec = jawRecords[i]
+      const rec = roundRecords[i]
       return {
         number: j.number,
         ruleLabel: j.rule.label,
         poolCount: j.poolCount,
         answer: rec?.answer || null,
         cleared: !!rec?.cleared,
-        misses: rec?.misses || 0,
-        time: rec?.time ?? 0,
-        score: rec?.score ?? 0,
         survivors: j.survivors.map(x => x.name),
       }
     }),
@@ -767,7 +833,7 @@ function finishRun(won) {
   if (run.daily) save('daily:' + run.daily, run)
   save('tickets', [run, ...read('tickets', [])].slice(0, 50))
 
-  const delay = won ? 550 : 900
+  const delay = won ? 480 : 760
   setTimeout(() => {
     audio.print()
     showResults(run)
@@ -777,62 +843,78 @@ function finishRun(won) {
 function showResults(run) {
   currentRun = run
   state = 'over'
+  updateModeButton()
   showView('results')
-  updateModeBadge()
 
-  $('#again-btn').textContent = activeDuel
-    ? 'Rematch'
-    : run.daily
-      ? 'Play Practice'
-      : 'New Vise'
+  $('#res-kicker').textContent = caption(run)
+  const badgeEl = $('#res-badge')
+  badgeEl.textContent = run.verdict || run.badge
+  badgeEl.className = 'res-badge ' + (run.verdict === 'DUEL LOST' || !run.won ? 'loss' : 'good')
+
+  $('#res-headline').textContent = run.won
+    ? '6 / 6 Cleared'
+    : `Stopped at Round ${Math.min(6, run.cleared + 1)}`
+
+  const hearts = '♥'.repeat(Math.max(0, run.livesLeft)) + '♡'.repeat(Math.max(0, MAX_LIVES - run.livesLeft))
+  $('#res-lives').innerHTML = `<span class="hearts">${hearts}</span><span>${run.livesLeft} of 3 lives left${run.hintsUsed ? ' · 1 hint' : ''}</span>`
+
+  // Immediate "Could have saved you" strip when run ends early
+  const savedStrip = $('#saved-strip')
+  const savedChips = $('#saved-chips')
+  if (!run.won) {
+    const usedNames = new Set(run.jaws.map(j => j.answer).filter(Boolean))
+    const stopIdx = Math.min(5, run.cleared)
+    const candidates = (run.jaws[stopIdx]?.survivors || []).filter(n => !usedNames.has(n)).slice(0, 5)
+    if (candidates.length) {
+      savedStrip.hidden = false
+      savedChips.replaceChildren()
+      for (const name of candidates) {
+        const chip = document.createElement('span')
+        chip.className = 'survivor-chip'
+        chip.textContent = name
+        savedChips.append(chip)
+      }
+    } else savedStrip.hidden = true
+  } else savedStrip.hidden = true
+
+  $('#share-preview').textContent = shareText(run, linkFor(run))
+  $('#again-btn').textContent = activeDuel ? 'Rematch' : 'Play Practice'
   $('#duel-btn').textContent = offline ? 'Duel Code' : 'Duel Link'
   $('#notice').textContent = ''
 
-  plot($('#paper'), run)
-  animate(
-    $('#ticket'),
-    [
-      {transform: 'translateY(-100%)'},
-      {transform: 'translateY(-62%)', offset: 0.25},
-      {transform: 'translateY(-59%)', offset: 0.34},
-      {transform: 'translateY(0%)'},
-    ],
-    760,
-  )
-
   renderBreakdown(run)
+  plot($('#paper'), run)
 }
 
 function renderBreakdown(run) {
-  $('#bd-summary').textContent = `${run.cleared}/6 · ${run.score} PTS · ${run.grade}`
-  const jawsEl = $('#bd-jaws')
+  $('#bd-summary').textContent = `${run.cleared}/6 · ${run.livesLeft} ♥ left`
+  const jawsEl = $('#bd-rounds')
   jawsEl.replaceChildren()
   const myAnswers = new Set(run.jaws.map(j => j.answer).filter(Boolean))
 
   for (const j of run.jaws) {
     const row = document.createElement('div')
-    const isCrushed = !run.won && j.number === run.cleared + 1
-    row.className = 'bd-row' + (j.cleared ? ' ok' : isCrushed ? ' miss' : '')
+    const stoppedHere = !run.won && j.number === run.cleared + 1
+    row.className = 'bd-row' + (j.cleared ? ' ok' : stoppedHere ? ' miss' : '')
     row.innerHTML = `
-      <span class="jnum">J${j.number}</span>
+      <span class="jnum">R${j.number}</span>
       <div>
-        <span class="jans">${j.cleared ? j.answer : isCrushed ? 'Crushed (time up)' : 'Locked'}</span>
-        <span class="jrule">${j.ruleLabel} · ${j.poolCount} valid</span>
+        <span class="jans">${j.cleared ? escapeHtml(j.answer) : stoppedHere ? (run.endReason === 'gave_up' ? 'Gave up' : 'Out of lives') : 'Not reached'}</span>
+        <span class="jrule">${j.number === 1 ? 'Any valid answer' : escapeHtml(j.ruleLabel)} · ${j.poolCount} fit</span>
       </div>
-      <span class="jpts">${j.cleared ? '+' + j.score : isCrushed ? '✗' : '—'}</span>
+      <span class="jpts">${j.cleared ? '✓' : stoppedHere ? '✗' : '—'}</span>
     `
     jawsEl.append(row)
   }
 
-  // Survivors tabs (default to crushing jaw or Jaw 6)
   const defaultIdx = run.won ? 5 : Math.min(5, run.cleared)
   const tabsEl = $('#bd-tabs')
   tabsEl.replaceChildren()
 
-  const showJawSurvivors = idx => {
+  const showTab = idx => {
     const j = run.jaws[idx]
     tabsEl.querySelectorAll('.bd-tab').forEach((b, bi) => b.classList.toggle('active', bi === idx))
-    $('#bd-rule-label').textContent = `Jaw ${j.number}: ${j.ruleLabel} (${j.survivors.length} valid)`
+    $('#bd-rule-label').textContent = `Round ${j.number}: ${j.number === 1 ? 'All valid answers' : j.ruleLabel} (${j.survivors.length} fit)`
     const list = $('#bd-survivors')
     list.replaceChildren()
     for (const name of j.survivors.slice(0, 60)) {
@@ -852,11 +934,11 @@ function renderBreakdown(run) {
   run.jaws.forEach((j, idx) => {
     const btn = document.createElement('button')
     btn.className = 'bd-tab'
-    btn.textContent = `J${j.number}`
-    btn.onclick = () => showJawSurvivors(idx)
+    btn.textContent = `R${j.number}`
+    btn.onclick = () => showTab(idx)
     tabsEl.append(btn)
   })
-  showJawSurvivors(defaultIdx)
+  showTab(defaultIdx)
 }
 
 // Keyboard shortcuts
@@ -864,15 +946,15 @@ document.addEventListener('keydown', e => {
   if ($('#modal').open) return
   if (state === 'cleared' && e.key === 'Enter' && !e.repeat && performance.now() >= clearedGuardAt) {
     e.preventDefault()
-    openJaw(jawIdx + 1)
+    openRound(roundIdx + 1)
     return
   }
-  if ((state === 'reading' || state === 'live') && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && e.key !== ' ') {
+  if (state === 'live' && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && e.key !== ' ') {
     if (document.activeElement !== $('#answer-input')) focusInput()
   }
 })
 
-// Results buttons & swipe-to-share
+// Sharing & Results buttons
 function notice(msg) {
   clearTimeout(noticeTimer)
   $('#notice').textContent = msg
@@ -901,6 +983,19 @@ function downloadPng() {
   a.click()
 }
 
+async function copyImage() {
+  try {
+    const blob = await png()
+    if (window.ClipboardItem && navigator.clipboard?.write) {
+      await navigator.clipboard.write([new ClipboardItem({'image/png': blob})])
+      notice('Receipt image copied')
+      return
+    }
+  } catch {}
+  downloadPng()
+  notice('Clipboard unavailable — saved PNG')
+}
+
 async function shareResult() {
   audio.tear()
   const url = linkFor(currentRun)
@@ -919,32 +1014,24 @@ async function shareResult() {
       if (err.name === 'AbortError') return
     }
   }
-  await copyText(text, 'Result copied to clipboard')
+  await copyText(text, 'Copied! Paste it anywhere.')
 }
 
 $('#share-btn').onclick = shareResult
 $('#duel-btn').onclick = () => copyText(linkFor(currentRun), offline ? 'Duel code copied' : 'Duel link copied')
+$('#copy-img-btn').onclick = copyImage
 $('#png-btn').onclick = downloadPng
-$('#home-btn').onclick = () => goHome()
-$('#brand').onclick = () => {
-  if (state === 'live' || state === 'reading' || state === 'verifying') return
-  goHome()
-}
 $('#again-btn').onclick = () => {
   if (activeDuel) {
     startGame({categoryIdx: activeDuel.categoryIdx, seed: activeDuel.seed, dailyRun: false, duel: activeDuel})
   } else {
-    startGame({categoryIdx: currentRun.categoryIdx, seed: randomSeed(), dailyRun: false})
+    openModePicker()
   }
-}
-$('#random-btn').onclick = () => {
-  activeDuel = null
-  startGame({categoryIdx: Math.floor(Math.random() * CATEGORIES.length), seed: randomSeed(), dailyRun: false})
 }
 $('#tag-btn').onclick = () => {
   const cur = sanitizeHandle(read('handle', ''))
   modal(`<div class="mono-label dim">DUEL IDENTITY</div><h2>Player Tag</h2>
-    <p>Optional short name stamped on your receipt and duel links (letters &amp; numbers, up to 10 chars).</p>
+    <p>Optional short name stamped on your receipt and duel links (up to 10 letters/numbers).</p>
     <input id="handle-input" class="modal-input" maxlength="10" value="${cur}" placeholder="E.G. ALEX">
     <button id="save-handle" class="btn primary wide">Save Tag</button>`)
   const hi = $('#handle-input')
@@ -955,6 +1042,7 @@ $('#tag-btn').onclick = () => {
     if (currentRun) {
       currentRun.handle = cleanTag
       plot($('#paper'), currentRun)
+      $('#share-preview').textContent = shareText(currentRun, linkFor(currentRun))
     }
     closeModal()
     notice(cleanTag ? `Tag saved: ${cleanTag}` : 'Tag cleared')
@@ -1007,7 +1095,7 @@ function modal(html) {
 }
 function closeModal() {
   dialog.close()
-  if (state === 'live' || state === 'reading') focusInput()
+  if (state === 'live') focusInput()
 }
 $('#close').onclick = closeModal
 dialog.oncancel = e => {
@@ -1019,28 +1107,81 @@ dialog.onclick = e => {
   if (e.clientX < r.x || e.clientX > r.right || e.clientY < r.y || e.clientY > r.bottom) closeModal()
 }
 
+function openModePicker() {
+  daily = dailyMeta()
+  const stats = getStats()
+  const dailySaved = read('daily:' + daily.dayNum, null)
+  const hrs = Math.floor(Math.max(0, daily.nextUtc - Date.now()) / 3600000)
+  const mins = Math.floor((Math.max(0, daily.nextUtc - Date.now()) % 3600000) / 60000)
+
+  modal(`<div class="mono-label dim">SWITCH GAME</div><h2>Pick a Vise</h2>
+    <button id="pick-daily" class="option ${isDailyRun && !activeDuel ? 'selected' : ''}">
+      <span><strong>Daily #${daily.dayNum}</strong> · ${CATEGORIES[daily.categoryIdx].title}<br><small>${dailySaved ? (dailySaved.won ? 'Cleared 6/6' : `Stopped R${dailySaved.cleared + 1}`) + ' · View receipt' : `Next in ${hrs}h ${mins}m`}</small></span>
+      <small>${dailySaved ? 'DONE' : 'PLAY'}</small>
+    </button>
+    <div class="modal-sep"></div>
+    <div class="mono-label dim" style="margin-bottom:4px">UNLIMITED PRACTICE</div>
+    ${CATEGORIES.map(
+      (cat, i) => `
+      <button class="option ${!isDailyRun && !activeDuel && activeCatIdx === i ? 'selected' : ''}" data-cat="${i}">
+        <span><strong>${cat.title}</strong><br><small>${cat.items.length} ${cat.plural}${stats.bestByCategory[cat.id] != null ? ` · Best ${stats.bestByCategory[cat.id]}/6` : ''}</small></span>
+        <small>Play</small>
+      </button>`,
+    ).join('')}
+    <button id="pick-random" class="btn secondary wide" style="margin-top:12px">Surprise me (Random)</button>`)
+
+  $('#pick-daily').onclick = () => {
+    activeDuel = null
+    if (location.hash && !offline) history.replaceState(null, '', location.href.split('#')[0])
+    closeModal()
+    if (dailySaved) {
+      isDailyRun = true
+      activeCatIdx = daily.categoryIdx
+      showResults(dailySaved)
+    } else {
+      startGame({categoryIdx: daily.categoryIdx, seed: daily.seed, dailyRun: true})
+    }
+  }
+  dialog.querySelectorAll('[data-cat]').forEach(btn => {
+    btn.onclick = () => {
+      activeDuel = null
+      if (location.hash && !offline) history.replaceState(null, '', location.href.split('#')[0])
+      closeModal()
+      startGame({categoryIdx: +btn.dataset.cat, seed: randomSeed(), dailyRun: false})
+    }
+  })
+  $('#pick-random').onclick = () => {
+    activeDuel = null
+    if (location.hash && !offline) history.replaceState(null, '', location.href.split('#')[0])
+    closeModal()
+    startGame({categoryIdx: Math.floor(Math.random() * CATEGORIES.length), seed: randomSeed(), dailyRun: false})
+  }
+}
+
+$('#mode-btn').onclick = openModePicker
+$('#brand').onclick = openModePicker
+
 $('#help').onclick = () => {
   const cat = activeVise?.category || CATEGORIES[activeCatIdx]
-  modal(`<div class="mono-label dim">HOW TO PLAY</div><h2>Six tightening rules</h2>
-    <p>Each jaw clamps one new rule onto the category. Give <strong>1 valid answer</strong> before the <strong>20-second clock</strong> runs out.</p>
-    <p><strong>No repeats:</strong> once you use an answer, it's locked out for the rest of the vise. Wrong guesses show the exact rule you broke and cost only time.</p>
-    <p><strong>Scoring:</strong> clear all 6 jaws to survive. Each jaw awards up to <strong>100 pts</strong> (60 base + up to 25 speed + up to 15 clean shot).</p>
+  modal(`<div class="mono-label dim">HOW TO PLAY</div><h2>6 rounds. 3 lives.</h2>
+    <p>Each round adds <strong>one tighter rule</strong> onto the category. Pick or type an answer that satisfies <strong>all active rules</strong>.</p>
+    <p><strong>No timer, no stress:</strong> unrecognized typos and repeats cost <strong>0 lives</strong>. Only a real item that breaks a rule costs a life (♥).</p>
+    <p><strong>No repeats:</strong> once you use an answer, it's locked out for the rest of the run. Stuck? Use your <strong>1 Hint</strong> or tap <strong>Give up</strong>.</p>
     <p><strong>${cat.title}:</strong> ${cat.scope}</p>
     ${offline ? '<button id="offline-code" class="option"><span>Enter duel code</span><small>OFFLINE</small></button>' : ''}
-    <button id="help-ok" class="btn primary wide">Got it</button>`)
+    <button id="help-ok" class="btn primary wide">Back to game</button>`)
   $('#help-ok').onclick = closeModal
   if (offline) {
     $('#offline-code').onclick = () => {
-      const value = prompt('Enter a VISE duel code (e.g. VISE-1-0-D1-5-431-482-ALEX)')
+      const value = prompt('Enter a VISE duel code (e.g. VISE-2-0-D1-6-3-0-ALEX)')
       if (!value) return
       const parsed = decodeDuel(value)
       if (!parsed) {
         $('#offline-code').querySelector('small').textContent = 'INVALID'
         return
       }
-      activeDuel = parsed
       closeModal()
-      goHome()
+      startGame({categoryIdx: parsed.categoryIdx, seed: parsed.seed, dailyRun: false, duel: parsed})
     }
   }
 }
@@ -1079,10 +1220,15 @@ $('#stats').onclick = () => {
   modal(`<div class="mono-label dim">STATS &amp; SETTINGS</div><h2>Your record</h2>
     <div class="stat-row">
       <div class="stat-box"><b>${s.played}</b><span>Played</span></div>
+      <div class="stat-box"><b>${s.cleared}</b><span>Cleared</span></div>
       <div class="stat-box"><b>${s.currentStreak}</b><span>Streak</span></div>
       <div class="stat-box"><b>${s.bestStreak}</b><span>Best</span></div>
-      <div class="stat-box"><b>${s.bestScore}</b><span>High Pts</span></div>
     </div>
+    <button id="ac-toggle" class="option ${autocompleteOn ? 'selected' : ''}">
+      <span><strong>Live autocomplete</strong><br><small>Unfiltered category list while typing</small></span>
+      <small>${autocompleteOn ? 'ON' : 'OFF'}</small>
+    </button>
+    <div class="modal-sep"></div>
     <div class="mono-label dim">AUDIO OUTPUT</div>
     <div class="audio-row">
       <button id="webTest" class="option ${mediaMode ? '' : 'selected'}">Web Audio</button>
@@ -1090,18 +1236,26 @@ $('#stats').onclick = () => {
     </div>
     <p id="audioStatus" style="font-size:12px;margin-top:6px">If sound is silent on iPhone, tap Media Audio.</p>
     <div class="modal-sep"></div>
-    <div class="mono-label dim">RECENT RECEIPTS</div>
+    <div class="mono-label dim">RECENT RUNS</div>
     ${
       tickets.length
         ? tickets
-            .slice(0, 12)
+            .slice(0, 10)
             .map(
               (r, i) =>
-                `<button class="option" data-ticket="${i}"><span><strong>${CATEGORIES[r.categoryIdx]?.short || 'Vise'}</strong> · ${r.daily ? '#' + r.daily : r.seed}<br><small>${new Date(r.date).toLocaleDateString()} · ${r.grade}</small></span><small>${r.cleared}/6 · ${r.score} PTS</small></button>`,
+                `<button class="option" data-ticket="${i}"><span><strong>${CATEGORIES[r.categoryIdx]?.short || 'Vise'}</strong> · ${r.daily ? '#' + r.daily : r.seed}<br><small>${new Date(r.date).toLocaleDateString()} · ${r.badge}</small></span><small>${r.cleared}/6</small></button>`,
             )
             .join('')
-        : '<p style="margin-top:8px">Finish a run to print your first receipt.</p>'
+        : '<p style="margin-top:8px">Finish a run to save it here.</p>'
     }`)
+  $('#ac-toggle').onclick = () => {
+    autocompleteOn = !autocompleteOn
+    save('autocomplete', autocompleteOn)
+    const btn = $('#ac-toggle')
+    btn.classList.toggle('selected', autocompleteOn)
+    btn.querySelector('small:last-child').textContent = autocompleteOn ? 'ON' : 'OFF'
+    if (!autocompleteOn) closeAutocomplete()
+  }
   $('#webTest').onclick = () => testAudioMode(false)
   $('#mediaTest').onclick = () => testAudioMode(true)
   dialog.querySelectorAll('[data-ticket]').forEach(btn => {
@@ -1113,16 +1267,27 @@ $('#stats').onclick = () => {
   })
 }
 
-// Hash duel routing
-function checkHash() {
-  const parsed = decodeDuel(location.hash)
-  if (parsed) {
-    activeDuel = parsed
-    if (state === 'ready') goHome()
+function initFromLocation() {
+  daily = dailyMeta()
+  const duel = decodeDuel(location.hash)
+  if (duel) {
+    startGame({categoryIdx: duel.categoryIdx, seed: duel.seed, dailyRun: false, duel})
+    return
   }
+  const saved = read('daily:' + daily.dayNum, null)
+  if (saved) {
+    isDailyRun = true
+    activeCatIdx = daily.categoryIdx
+    showResults(saved)
+    return
+  }
+  startGame({categoryIdx: daily.categoryIdx, seed: daily.seed, dailyRun: true})
 }
-window.addEventListener('hashchange', checkHash)
 
-checkHash()
-goHome()
+window.addEventListener('hashchange', () => {
+  const duel = decodeDuel(location.hash)
+  if (duel) startGame({categoryIdx: duel.categoryIdx, seed: duel.seed, dailyRun: false, duel})
+})
+
+initFromLocation()
 layout()

@@ -67,6 +67,124 @@ export function createMatcher(items) {
   }
 }
 
+export function createSuggester(items) {
+  const index = new Map()
+  for (const item of items) {
+    for (const s of [item.name, ...(item.aliases || [])]) {
+      const k = clean(s)
+      if (k && !index.has(k)) index.set(k, item)
+    }
+  }
+  return value => {
+    const query = clean(value)
+    if (query.length < 4 || index.has(query) || query.startsWith('godfather')) return null
+    let bestScore = Infinity
+    let result = null
+    let tied = false
+    for (const [key, item] of index) {
+      if (/\d/.test(query + key)) continue
+      const maxEdits = query.length >= 9 ? 3 : query.length >= 5 ? 2 : 0
+      let score = Infinity
+      if (maxEdits && Math.abs(query.length - key.length) <= maxEdits) {
+        const edits = distance(query, key)
+        if (edits > 0 && edits <= maxEdits) score = edits
+      }
+      if (
+        score === Infinity &&
+        query.length >= 4 &&
+        key.startsWith(query) &&
+        query.length / key.length >= 0.55
+      ) {
+        score = 2.6 + (key.length - query.length) * 0.05
+      }
+      if (score === Infinity) continue
+      if (score < bestScore - 0.01) {
+        bestScore = score
+        result = item
+        tied = false
+      } else if (Math.abs(score - bestScore) <= 0.01 && item !== result) {
+        tied = true
+      }
+    }
+    return tied ? null : result
+  }
+}
+
+// Unfiltered live category autocomplete (zero spoilers: never filters by active rules).
+export function createAutocomplete(items) {
+  const prepared = items.map(item => ({
+    item,
+    nameLower: item.name.toLowerCase(),
+    nameClean: clean(item.name),
+    aliases: (item.aliases || []).map(a => ({raw: a, lower: a.toLowerCase(), clean: clean(a)})),
+  }))
+
+  return (raw, limit = 6) => {
+    const qRaw = String(raw || '').trim().toLowerCase()
+    const q = clean(raw)
+    if (!qRaw) return []
+    const hits = []
+    for (const entry of prepared) {
+      let rank = 99
+      let matchedAlias = null
+      let matchStart = -1
+      let matchLen = 0
+
+      const directIdx = entry.nameLower.indexOf(qRaw)
+      if (entry.nameLower.startsWith(qRaw)) {
+        rank = 0
+        matchStart = 0
+        matchLen = qRaw.length
+      } else if (q && entry.nameClean.startsWith(q)) {
+        rank = 0
+      } else if (directIdx > 0 && /[\s\-']/.test(entry.nameLower[directIdx - 1])) {
+        rank = 2
+        matchStart = directIdx
+        matchLen = qRaw.length
+      } else if (directIdx > 0) {
+        rank = 3
+        matchStart = directIdx
+        matchLen = qRaw.length
+      } else if (q && entry.nameClean.includes(q)) {
+        rank = 3
+      } else {
+        for (const al of entry.aliases) {
+          if (al.lower.startsWith(qRaw) || (q && al.clean.startsWith(q))) {
+            rank = 1
+            matchedAlias = al.raw
+            break
+          }
+          if (al.lower.includes(qRaw) || (q && al.clean.includes(q))) {
+            if (rank > 4) {
+              rank = 4
+              matchedAlias = al.raw
+            }
+          }
+        }
+      }
+
+      if (rank < 99) {
+        hits.push({
+          rank,
+          fame: entry.item.fame || 0,
+          len: entry.item.name.length,
+          item: entry.item,
+          matchedAlias,
+          matchStart,
+          matchLen,
+        })
+      }
+    }
+    hits.sort((a, b) => a.rank - b.rank || b.fame - a.fame || a.len - b.len || a.item.name.localeCompare(b.item.name))
+    return hits.slice(0, limit).map(({item, matchedAlias, matchStart, matchLen}) => ({
+      item,
+      matchedAlias,
+      matchStart,
+      matchLen,
+    }))
+  }
+}
+
 const VOWELS = new Set(['A', 'E', 'I', 'O', 'U'])
 const hasDouble = letters => /(.)\1/.test(letters)
 const wordCount = name => name.trim().split(/\s+/).length
@@ -308,6 +426,36 @@ const countryRules = [
     test: x => x.hemisphere === 'S',
     failReason: x => `${x.name} is in the Northern Hemisphere`,
   },
+  {
+    id: 'lang-en', group: 'lang', kind: 'thematic',
+    label: 'Official language includes English', shortLabel: 'ENGLISH',
+    test: x => x.langs?.includes('English'),
+    failReason: x => `English is not an official language of ${x.name}`,
+  },
+  {
+    id: 'lang-fr', group: 'lang', kind: 'thematic',
+    label: 'Official language includes French', shortLabel: 'FRENCH',
+    test: x => x.langs?.includes('French'),
+    failReason: x => `French is not an official language of ${x.name}`,
+  },
+  {
+    id: 'lang-es', group: 'lang', kind: 'thematic',
+    label: 'Official language includes Spanish', shortLabel: 'SPANISH',
+    test: x => x.langs?.includes('Spanish'),
+    failReason: x => `Spanish is not an official language of ${x.name}`,
+  },
+  {
+    id: 'lang-ar', group: 'lang', kind: 'thematic',
+    label: 'Official language includes Arabic', shortLabel: 'ARABIC',
+    test: x => x.langs?.includes('Arabic'),
+    failReason: x => `Arabic is not an official language of ${x.name}`,
+  },
+  {
+    id: 'euro', group: 'currency', kind: 'thematic',
+    label: 'Uses the Euro', shortLabel: 'EURO €',
+    test: x => !!x.euro,
+    failReason: x => `${x.name} does not use the Euro`,
+  },
   ...makeLexicalRules(),
 ]
 
@@ -384,33 +532,39 @@ const capitalRules = [
 const filmRules = [
   {
     id: 'yr-2000', group: 'era', kind: 'thematic',
-    label: 'Won in 2000 or later', shortLabel: '2000+',
+    label: 'Released 2000 or later', shortLabel: '2000+',
     test: x => x.year >= 2000,
-    failReason: x => `${x.name} won in ${x.year} (need 2000+)`,
+    failReason: x => `${x.name} came out in ${x.year} (need 2000+)`,
   },
   {
     id: 'yr-1990', group: 'era', kind: 'thematic',
-    label: 'Won in 1990 or later', shortLabel: '1990+',
+    label: 'Released 1990 or later', shortLabel: '1990+',
     test: x => x.year >= 1990,
-    failReason: x => `${x.name} won in ${x.year} (need 1990+)`,
+    failReason: x => `${x.name} came out in ${x.year} (need 1990+)`,
   },
   {
     id: 'yr-pre2000', group: 'era', kind: 'thematic',
-    label: 'Won before 2000', shortLabel: 'PRE-2000',
+    label: 'Released before 2000', shortLabel: 'PRE-2000',
     test: x => x.year < 2000,
-    failReason: x => `${x.name} won in ${x.year} (need before 2000)`,
+    failReason: x => `${x.name} came out in ${x.year} (need before 2000)`,
   },
   {
     id: 'yr-pre1980', group: 'era', kind: 'thematic',
-    label: 'Won before 1980', shortLabel: 'PRE-1980',
+    label: 'Released before 1980', shortLabel: 'PRE-1980',
     test: x => x.year < 1980,
-    failReason: x => `${x.name} won in ${x.year} (need before 1980)`,
+    failReason: x => `${x.name} came out in ${x.year} (need before 1980)`,
   },
   {
-    id: 'yr-7099', group: 'era', kind: 'thematic',
-    label: 'Won 1970–1999', shortLabel: '1970–1999',
-    test: x => x.year >= 1970 && x.year <= 1999,
-    failReason: x => `${x.name} won in ${x.year} (need 1970–1999)`,
+    id: 'yr-90s', group: 'era', kind: 'thematic',
+    label: 'Released in the 1990s', shortLabel: '1990s',
+    test: x => x.year >= 1990 && x.year <= 1999,
+    failReason: x => `${x.name} came out in ${x.year} (need 1990–1999)`,
+  },
+  {
+    id: 'yr-7089', group: 'era', kind: 'thematic',
+    label: 'Released 1970–1989', shortLabel: '1970–1989',
+    test: x => x.year >= 1970 && x.year <= 1989,
+    failReason: x => `${x.name} came out in ${x.year} (need 1970–1989)`,
   },
   {
     id: 'w-1', group: 'words', kind: 'thematic',
@@ -529,10 +683,22 @@ const stateRules = [
     failReason: x => `${x.name} is in the ${x.region}`,
   },
   {
-    id: 'st-south', group: 'region', kind: 'thematic',
-    label: 'In the South', shortLabel: 'SOUTH',
-    test: x => x.region === 'South',
-    failReason: x => `${x.name} is in the ${x.region}`,
+    id: 'st-atlantic', group: 'ocean', kind: 'thematic',
+    label: 'Touches the Atlantic Ocean', shortLabel: 'ATLANTIC',
+    test: x => !!x.atlantic,
+    failReason: x => `${x.name} does not touch the Atlantic Ocean`,
+  },
+  {
+    id: 'st-gulf', group: 'ocean', kind: 'thematic',
+    label: 'Touches the Gulf of Mexico', shortLabel: 'GULF COAST',
+    test: x => !!x.gulf,
+    failReason: x => `${x.name} does not touch the Gulf of Mexico`,
+  },
+  {
+    id: 'st-pacific', group: 'ocean', kind: 'thematic',
+    label: 'Touches the Pacific Ocean', shortLabel: 'PACIFIC',
+    test: x => !!x.pacific,
+    failReason: x => `${x.name} does not touch the Pacific Ocean`,
   },
   {
     id: 'st-midwest', group: 'region', kind: 'thematic',
@@ -678,10 +844,11 @@ export const CATEGORIES = [
     id: 'countries',
     title: 'World Countries',
     short: 'Countries',
+    plural: 'countries',
     baseLabel: 'Name a country',
     baseShort: 'COUNTRY',
     scope: 'UN members and observers, plus Kosovo and Taiwan.',
-    placeholder: 'Type a country…',
+    placeholder: 'Search countries…',
     items: COUNTRIES,
     rules: countryRules,
     finalMin: 3,
@@ -692,10 +859,11 @@ export const CATEGORIES = [
     id: 'capitals',
     title: 'World Capitals',
     short: 'Capitals',
+    plural: 'capitals',
     baseLabel: 'Name a world capital',
     baseShort: 'CAPITAL',
     scope: 'National capitals and permanent seats of government.',
-    placeholder: 'Type a capital city…',
+    placeholder: 'Search capitals…',
     items: CAPITALS,
     rules: capitalRules,
     finalMin: 3,
@@ -706,10 +874,11 @@ export const CATEGORIES = [
     id: 'films',
     title: 'Best Picture',
     short: 'Best Picture',
+    plural: 'movies',
     baseLabel: 'Name a Best Picture winner',
     baseShort: 'BEST PICTURE',
-    scope: 'Academy Award Best Picture winners, 1929–2026 ceremony years.',
-    placeholder: 'Type a movie title…',
+    scope: 'Academy Award Best Picture winners, 1927–2025 theatrical releases.',
+    placeholder: 'Search movies…',
     items: FILMS,
     rules: filmRules,
     finalMin: 3,
@@ -720,10 +889,11 @@ export const CATEGORIES = [
     id: 'elements',
     title: 'Periodic Elements',
     short: 'Elements',
+    plural: 'elements',
     baseLabel: 'Name a chemical element',
     baseShort: 'ELEMENT',
     scope: 'All 118 elements on the Periodic Table. US/UK spellings accepted.',
-    placeholder: 'Type an element…',
+    placeholder: 'Search elements…',
     items: ELEMENTS,
     rules: elementRules,
     finalMin: 3,
@@ -734,10 +904,11 @@ export const CATEGORIES = [
     id: 'states',
     title: 'U.S. States',
     short: 'U.S. States',
+    plural: 'states',
     baseLabel: 'Name a U.S. state',
     baseShort: 'U.S. STATE',
     scope: 'Full names of the 50 United States.',
-    placeholder: 'Type a U.S. state…',
+    placeholder: 'Search U.S. states…',
     items: STATES,
     rules: stateRules,
     finalMin: 2,
@@ -748,10 +919,11 @@ export const CATEGORIES = [
     id: 'animals',
     title: 'Animals',
     short: 'Animals',
+    plural: 'animals',
     baseLabel: 'Name an animal',
     baseShort: 'ANIMAL',
     scope: '168 well-known mammals, birds, reptiles, amphibians, fish & invertebrates.',
-    placeholder: 'Type an animal…',
+    placeholder: 'Search animals…',
     items: ANIMALS,
     rules: animalRules,
     finalMin: 3,
@@ -819,6 +991,9 @@ function conflictsRule(rule, chosen) {
     // Avoid odd redundant element rules: gas implies nonmetal/noble
     if (rule.id === 'el-gas' && r.id === 'el-metal') return true
     if (rule.id === 'el-metal' && r.id === 'el-gas') return true
+    // Avoid ocean vs coastal/landlocked redundancy/contradictions
+    if ((rule.group === 'ocean' && r.group === 'coast') || (r.group === 'ocean' && rule.group === 'coast')) return true
+    // Avoid Euro + non-Europe quirks aren't possible; keep euro + region natural!
     // Avoid animals contradictory combos
     if (rule.id === 'an-fly' && r.id === 'an-0legs') return true
   }
@@ -842,9 +1017,11 @@ export function createVise(categoryIdx, seed) {
     failReason: () => '',
   }
 
-  for (let attempt = 0; attempt < 250; attempt++) {
+  for (let attempt = 0; attempt < 280; attempt++) {
     const rng = mulberry32(hashSeed(`${cat.id}:${seedStr}:${attempt}`))
-    const relaxation = attempt > 140 ? 1 : 0 // slight fallback margin only if a rare seed resists exact bounds
+    const minThematic = attempt < 120 ? 3 : 2
+    const maxLexical = attempt < 120 ? 2 : 3
+    const relaxation = attempt > 170 ? 1 : 0
 
     function search(jawNum, pool, chosen, thematicCount, lexicalCount) {
       if (jawNum === 6) {
@@ -852,14 +1029,13 @@ export function createVise(categoryIdx, seed) {
           if (conflictsRule(r, chosen)) return false
           const nextThematic = thematicCount + (r.kind === 'thematic' ? 1 : 0)
           const nextLexical = lexicalCount + (r.kind === 'lexical' ? 1 : 0)
-          if (nextThematic < 2 || nextLexical > 3) return false
+          if (nextThematic < minThematic || nextLexical > maxLexical) return false
           const next = pool.filter(r.test)
           if (next.length >= pool.length) return false
           if (next.length < cat.finalMin || next.length > cat.finalMax) return false
           return next.some(item => item.fame === 1)
         })
         if (!candidates.length) return null
-        // Prefer slightly tighter final jaws with at least one famous survivor
         const pick = candidates[0]
         return [{rule: pick, survivors: pool.filter(pick.test)}]
       }
@@ -872,14 +1048,14 @@ export function createVise(categoryIdx, seed) {
       let poolRules = shuffled(cat.rules, rng).filter(r => {
         if (conflictsRule(r, chosen)) return false
         const nextLex = lexicalCount + (r.kind === 'lexical' ? 1 : 0)
-        if (nextLex > 3) return false
+        if (nextLex > maxLexical) return false
         const next = pool.filter(r.test)
         const ratio = next.length / pool.length
         return next.length < pool.length && next.length >= minCount && ratio >= lo && ratio <= hi
       })
 
-      // Prefer thematic rules on Jaws 2–3
-      if (jawNum <= 3) {
+      // Prefer thematic rules earlier so rounds feel like trivia first
+      if (jawNum <= 4) {
         poolRules = [
           ...poolRules.filter(r => r.kind === 'thematic'),
           ...poolRules.filter(r => r.kind === 'lexical'),
@@ -933,6 +1109,28 @@ export function dailyMeta(now = Date.now()) {
   return {dayNum, categoryIdx, seed: 'D' + dayNum, nextUtc}
 }
 
+export function hasLengthRule(vise, roundIdx) {
+  if (!vise) return false
+  for (let i = 0; i <= roundIdx; i++) {
+    if (vise.jaws[i]?.rule?.group === 'length') return true
+  }
+  return false
+}
+
+export function getHint(vise, roundIdx, usedMap) {
+  const pool = (vise.jaws[roundIdx]?.survivors || []).filter(item => !usedMap.has(item.name))
+  if (!pool.length) return null
+  const pick = pool.find(item => item.fame === 1) || pool[0]
+  const cleanLetters = lettersOnly(pick.name)
+  const firstLetter = cleanLetters[0] || pick.name[0].toUpperCase()
+  const letterCount = cleanLetters.length
+  return {
+    firstLetter,
+    letterCount,
+    text: `Starts with "${firstLetter}" · ${letterCount} letters`,
+  }
+}
+
 export function evaluateGuess(raw, vise, jawIdx, matcher, usedMap) {
   const item = matcher(raw)
   if (!item) return {status: 'unknown', item: null, passedRules: [], failedRules: []}
@@ -952,21 +1150,11 @@ export function evaluateGuess(raw, vise, jawIdx, matcher, usedMap) {
   return {status: 'ok', item, passedRules, failedRules: []}
 }
 
-export function scoreJaw(timeLeft, misses) {
-  const base = 60
-  const speed = Math.round((25 * Math.max(0, Math.min(20, timeLeft))) / 20)
-  const clean = misses === 0 ? 15 : misses === 1 ? 5 : 0
-  return {base, speed, clean, total: base + speed + clean}
-}
-
-export function gradeFor(cleared, score) {
-  if (cleared <= 1) return 'FLATTENED'
-  if (cleared <= 3) return 'BENT'
-  if (cleared === 4) return 'TEMPERED'
-  if (cleared === 5) return 'FORGED'
-  if (score >= 540) return 'DIAMOND'
-  if (score >= 480) return 'TITANIUM'
-  return 'UNCRUSHED'
+export function outcomeBadge(cleared, livesLeft, hintsUsed = 0) {
+  if (cleared === 6 && livesLeft === 3 && hintsUsed === 0) return 'FLAWLESS'
+  if (cleared === 6 && livesLeft === 3) return 'CLEAN'
+  if (cleared === 6) return 'CLEARED'
+  return `ROUND ${cleared}/6`
 }
 
 export function sanitizeHandle(raw) {
@@ -976,12 +1164,12 @@ export function sanitizeHandle(raw) {
 export function encodeDuel(run, offline = false) {
   const handle = sanitizeHandle(run.handle)
   const payload = [
-    1,
+    2,
     run.categoryIdx,
     run.seed,
     run.cleared,
-    run.score,
-    Math.round(run.time * 10),
+    run.livesLeft ?? 0,
+    run.hintsUsed ?? 0,
     ...(handle ? [handle] : []),
   ].join('-')
   return offline ? `VISE-${payload}` : `#duel=${payload}`
@@ -989,14 +1177,14 @@ export function encodeDuel(run, offline = false) {
 
 export function decodeDuel(str) {
   const s = String(str || '').trim()
-  const m = s.match(/^(?:#duel=|VISE-)1-([0-5])-([A-Z0-9]{2,10})-([0-6])-(\d{1,3})-(\d{1,5})(?:-([A-Z0-9]{1,10}))?$/i)
+  const m = s.match(/^(?:#duel=|VISE-)2-([0-5])-([A-Z0-9]{2,10})-([0-6])-([0-3])-([0-1])(?:-([A-Z0-9]{1,10}))?$/i)
   if (!m) return null
   return {
     categoryIdx: +m[1],
     seed: m[2].toUpperCase(),
     cleared: +m[3],
-    score: +m[4],
-    time: +m[5] / 10,
+    livesLeft: +m[4],
+    hintsUsed: +m[5],
     handle: sanitizeHandle(m[6] || ''),
   }
 }
@@ -1005,18 +1193,21 @@ export function shareText(run, url) {
   const header = run.daily
     ? `THE VISE #${run.daily} · ${run.categoryTitle}`
     : `THE VISE · ${run.categoryTitle}`
+  const hearts = '♥'.repeat(Math.max(0, run.livesLeft ?? 0)) + '♡'.repeat(Math.max(0, 3 - (run.livesLeft ?? 0)))
+  const status = run.won ? `Cleared 6/6` : `Stopped at ${Math.min(6, run.cleared + 1)}/6`
+  const hintNote = run.hintsUsed ? ` · ${run.hintsUsed} hint` : ''
   const maxLog = Math.log(run.pools[0] || 100)
   const bars = run.pools.map((count, i) => {
-    const jawNum = i + 1
+    const rNum = i + 1
     const filled = Math.max(1, Math.min(8, Math.round((Math.log(Math.max(1, count)) / maxLog) * 8)))
     const bar = '▓'.repeat(filled) + '░'.repeat(8 - filled)
     const num = String(count).padStart(3, ' ')
-    const mark = jawNum <= run.cleared ? '✓' : jawNum === run.cleared + 1 && !run.won ? '✗' : '·'
+    const mark = rNum <= run.cleared ? '✓' : rNum === run.cleared + 1 && !run.won ? '✗' : '·'
     return `${num} ${bar} ${mark}`
   })
   return [
     header,
-    `${run.cleared}/6 · ${run.score} pts · ${run.time.toFixed(1)}s · ${run.grade}`,
+    `${status} · ${hearts} · ${run.badge}${hintNote}`,
     ...bars,
     url,
   ].join('\n')

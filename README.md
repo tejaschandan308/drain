@@ -1,32 +1,30 @@
 # THE VISE
 
-**6 tightening rules. 1 answer per jaw. 20s each. No repeats.**
+**6 rounds. 3 lives. No timer. No repeats.**
 
 Run `npm start` with Python 3 installed and open `http://localhost:3000`. The game runs entirely from `public/` with zero build step, third-party requests, or backend.
 
 ## Gameplay
 
-- Every Vise selects one of **6 categories** (*World Countries*, *World Capitals*, *Best Picture*, *Periodic Elements*, *U.S. States*, *Animals*).
-- **6 jaws** clamp down one rule at a time, narrowing the surviving pool from the full set down to a tight handful of famous survivors (typically 2–9 answers).
-- You have **20 seconds** per jaw (after a brief 1.4s reading buffer that starts immediately if you type) and **unlimited guesses**:
-  - Unrecognized inputs keep your text selected so you can fix typos in one keystroke.
-  - Rule violations highlight the exact broken rule plate with the reason.
-  - Repeats are blocked — each answer can only be used once per Vise.
-- On a valid answer, the clock freezes, each active rule stamps `✓` sequentially, and you earn up to **100 pts** per jaw (`60 base + up to 25 speed + up to 15 clean shot`).
-- **One official Daily Vise** rotates by UTC date with streak tracking; **Practice** lets you play unlimited random seeds on any category.
-- At the end of a run, a thermal receipt prints with your **clamp profile**, score, grade, and QR duel link. Swipe the receipt sideways to share. **Run Log** and **The Survivors** let you inspect every valid answer across all 6 jaws.
+- Opens directly on **Round 1 of Today's Daily Vise** across **6 categories** (*World Countries*, *World Capitals*, *Best Picture*, *Periodic Elements*, *U.S. States*, *Animals*).
+- Each round clamps **one tighter rule** onto the category (averaging 3+ thematic trivia rules per game alongside crisp letter/length constraints).
+- **Live unfiltered autocomplete** helps you avoid spelling guesswork (never filters by active rules — zero spoilers; toggleable in Stats & Settings). A live letter counter appears inside the input whenever a length rule is active.
+- **3 lives (♥ ♥ ♥), no timer:** unrecognized typos and repeats cost **0 lives**. Only a real item that breaks an active rule costs a life — highlighting the exact rule violated and why.
+- Includes **1 Hint per run** (first letter + letter count of a valid survivor) and a 2-tap **Give up** option.
+- Switch between Today's Daily and unlimited Practice on any category anytime via the mode pill in the top bar.
+- Results show an instant summary, **"Could have saved you"** survivors (on early stops), a live spoiler-free share preview, full `R1`–`R6` answer tabs, and a swipeable thermal receipt with a QR duel link.
 
 ## Ghost Duels
 
-Duel links (`#duel=1-<cat>-<seed>-<cleared>-<score>-<timeTenths>-<tag>`) load the exact same 6 jaws and display a live rival pace bar and target pin on the jaw rail.
+Duel links (`#duel=2-<cat>-<seed>-<cleared>-<livesLeft>-<hintsUsed>-<handle>`) open the exact same 6 rounds with a live rival pace bar and target pin on the round rail.
 
 ## Scripts & Verification
 
-- `npm run build` — bundles `public/` into a standalone offline `VISE.html` (which uses short `VISE-...` duel codes enterable via Help).
-- `node scripts/build-geo.js` — regenerates `public/datasets/geo-data.js` from `world-countries`.
-- `npm test` — verifies all 6 datasets & aliases, validates **965 generated Vises** (365 consecutive Daily + 600 Practice), and runs the full Playwright desktop E2E flow.
-- `node audio-test.js` — checks synthesized Web Audio cue envelopes, peak bounds, determinism, and runtime playback.
-- `node mobile-test.js` — checks mobile touch layout (`390×844` and `390×373` keyboard-open), breakdown tabs, receipt history, and standalone `VISE.html`.
+- `npm run build` — bundles `public/` into a standalone offline `VISE.html` (which uses short `VISE-2-...` duel codes enterable via Help).
+- `node scripts/build-geo.js` — regenerates `public/datasets/geo-data.js` from `world-countries` (including Unicode flags, major official languages, and Euro currency).
+- `npm test` — verifies all 6 datasets, aliases, release years, country traits, **965 generated Vises**, autocomplete, hints, v2 duel codec, and full Playwright desktop E2E flow.
+- `node audio-test.js` — checks all 31 procedural Foley audio cue envelopes and runtime playback.
+- `node mobile-test.js` — checks mobile touch layout (`390×844` and `390×373` keyboard-open with upward autocomplete), header bounds, results, and standalone `VISE.html`.
 - `node preview.js` — captures desktop and mobile screenshots into `scratch/`.
 
 ## Deployment
@@ -36,6 +34,6 @@ Import the repository into Vercel using the root directory. `vercel.json` runs `
 ## Sources & Licenses
 
 - Geographic data adapted from [world-countries](https://github.com/mledoze/countries) under the [Open Database License](public/countries-LICENSE).
-- Academy Award Best Picture winners cover the 1st through 98th ceremonies (1929–2026).
+- Academy Award Best Picture winners cover 1927–2025 theatrical releases (through the 98th ceremony).
 - Bundled fonts: Anton, Inter, and IBM Plex Mono (OFL licenses under `public/fonts/`).
 - QR Code Generator for JavaScript by Kazuhiko Arase (MIT).

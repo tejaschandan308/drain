@@ -2,22 +2,26 @@ import * as media from './media.js'
 import {render, rate} from './cues.js'
 
 let fallback = false, muted = false, started = false
-let context, output, voice, protectedUntil = 0
+let context, output, protectedUntil = 0
+const MAX_VOICES = 4
+const activeVoices = new Set()
 const buffers = new Map()
 
-function release() {
-  if (!voice) return
-  const {gain, source} = voice
-  const t = context.currentTime
-  gain.gain.setValueAtTime(1, t)
-  gain.gain.linearRampToValueAtTime(0, t + 0.008)
-  source.stop(t + 0.009)
-  voice = null
+function releaseVoice(v) {
+  if (!v || !activeVoices.has(v)) return
+  activeVoices.delete(v)
+  try {
+    const t = context.currentTime
+    v.gain.gain.cancelScheduledValues(t)
+    v.gain.gain.setValueAtTime(Math.max(0.0001, v.gain.gain.value), t)
+    v.gain.gain.linearRampToValueAtTime(0, t + 0.012)
+    v.source.stop(t + 0.014)
+  } catch {}
 }
 
 function silence() {
   media.stop()
-  release()
+  for (const v of [...activeVoices]) releaseVoice(v)
   protectedUntil = 0
 }
 
@@ -56,7 +60,7 @@ export function unlock({prime = true} = {}) {
   if (!fallback) {
     if (!context || context.state === 'closed') {
       buffers.clear()
-      voice = null
+      activeVoices.clear()
       const Audio = window.AudioContext || window.webkitAudioContext
       try {
         context = new Audio()
@@ -65,6 +69,7 @@ export function unlock({prime = true} = {}) {
       }
       if (!fallback) {
         output = context.createGain()
+        output.gain.value = 0.9
         output.connect(context.destination)
       }
     }
@@ -76,14 +81,15 @@ export function unlock({prime = true} = {}) {
 function play(name) {
   if (muted || document.hidden) return
   const now = performance.now()
-  if (now < protectedUntil && ['heart', 'relay', 'print'].includes(name)) return
-  if (name.startsWith('stamp')) protectedUntil = now + 35
-  else if (name === 'clear' || name === 'victory') protectedUntil = now + 480
-  else if (name === 'reject' || name === 'unknown') protectedUntil = now + 220
+  if (now < protectedUntil && ['heart', 'relay', 'print', 'tick'].includes(name)) return
+  if (name === 'tick') protectedUntil = now + 30
+  else if (name.startsWith('stamp')) protectedUntil = now + 35
+  else if (name.startsWith('clear') || name === 'victory') protectedUntil = now + 320
+  else if (name === 'reject' || name === 'unknown' || name === 'autocorrect') protectedUntil = now + 140
   else if (name === 'crush') protectedUntil = now + 520
-  else if (name === 'test') protectedUntil = now + 520
-  else if (name === 'clamp') protectedUntil = now + 180
-  else protectedUntil = now + 70
+  else if (name === 'test') protectedUntil = now + 500
+  else if (name.startsWith('clamp')) protectedUntil = now + 150
+  else protectedUntil = now + 60
 
   if (fallback) return media.play(name)
   if (!context || context.state === 'closed') return
@@ -93,22 +99,26 @@ function play(name) {
     buffer.getChannelData(0).set(samples)
     buffers.set(name, buffer)
   }
-  release()
+  if (name === 'crush') {
+    for (const v of [...activeVoices]) releaseVoice(v)
+  } else if (activeVoices.size >= MAX_VOICES) {
+    const oldest = activeVoices.values().next().value
+    releaseVoice(oldest)
+  }
   const source = context.createBufferSource()
   const gain = context.createGain()
   source.buffer = buffers.get(name)
   source.connect(gain).connect(output)
-  voice = {gain, source}
-  source.onended = () => {
-    if (voice?.source === source) voice = null
-  }
+  const voice = {gain, source}
+  activeVoices.add(voice)
+  source.onended = () => activeVoices.delete(voice)
   source.start()
 }
 
 export function prepareRound() {
   silence()
   unlock({prime: false})
-  play('clamp')
+  play('clamp0')
 }
 
 export function test() {
@@ -117,13 +127,16 @@ export function test() {
 }
 
 export const relay = () => play('relay')
-export const clamp = () => play('clamp')
+export const clamp = (jawIdx = 0) => play('clamp' + Math.max(0, Math.min(5, jawIdx)))
+export const tick = () => play('tick')
 export const stamp = idx => play('stamp' + Math.max(0, Math.min(5, idx)))
-export const clear = () => play('clear')
+export const clear = (jawIdx = 0) => play('clear' + Math.max(0, Math.min(4, jawIdx)))
 export const victory = () => play('victory')
 export const reject = () => play('reject')
 export const unknown = () => play('unknown')
+export const autocorrect = () => play('autocorrect')
 export const heart = () => play('heart')
+export const urgent = () => play('urgent')
 export const crush = () => play('crush')
 export const print = () => play('print')
 export const tear = () => play('tear')

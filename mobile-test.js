@@ -32,30 +32,39 @@ try {
   const v = createVise(meta.categoryIdx, meta.seed)
   const used = new Set()
 
-  // Clear Round 1
-  const pick1 = v.jaws[0].survivors[0].name
-  used.add(pick1)
-  await p.fill('#answer-input', pick1)
-  await p.tap('#enter')
-  await p.waitForSelector('#cleared-panel:not([hidden])')
-  await p.tap('#next-round-btn')
+  // Clear Round 1..3 so we can capture Round 4 multi-rule stack on 390x844
+  for (let r = 0; r < 3; r++) {
+    const pick = v.jaws[r].survivors.find(x => !used.has(x.name))
+    used.add(pick.name)
+    await p.fill('#answer-input', pick.name)
+    await p.tap('#enter')
+    await p.waitForSelector('#cleared-panel:not([hidden])')
+    await p.tap('#next-round-btn')
+  }
+  await p.waitForTimeout(220)
+  await shot('mobile-round4')
 
-  // Compact mobile keyboard open (390x373): verify upward autocomplete & unclipped Guess button
+  // Simulate mobile keyboard open (390x373): verify zero scroll jump, upward autocomplete, unclipped Guess & Give up
+  await p.tap('#answer-input')
   await p.setViewportSize({width: 390, height: 373})
   await p.waitForTimeout(160)
   await p.fill('#answer-input', 'a')
   await p.waitForSelector('#ac-list:not([hidden]) .ac-item')
+  const scrollY = await p.evaluate(() => window.scrollY)
+  assert.equal(scrollY, 0, 'Play screen must not scroll vertically when keyboard opens')
   const acBox = await p.locator('#ac-list').boundingBox()
   const inputBox = await p.locator('#answer-input').boundingBox()
   const enterBox = await p.locator('#enter').boundingBox()
-  assert.ok(enterBox && enterBox.y + enterBox.height <= 373, 'Guess button clipped in compact mode')
-  assert.ok(acBox && acBox.y + acBox.height <= inputBox.y + 4, 'Autocomplete should flip UP above input in compact mode')
+  const giveupBox = await p.locator('#giveup-btn').boundingBox()
+  assert.ok(enterBox && enterBox.y + enterBox.height <= 373, 'Guess button clipped in compact mode: ' + JSON.stringify(enterBox))
+  assert.ok(giveupBox && giveupBox.y + giveupBox.height <= 373, 'Give up button clipped in compact mode: ' + JSON.stringify(giveupBox))
+  assert.ok(acBox && acBox.y + acBox.height <= inputBox.y + 4, 'Autocomplete should float above input in compact mode')
   await shot('mobile-compact-ac')
 
-  // Tap autocomplete item then clear Round 2..6
+  // Tap autocomplete item then clear Round 4..6
   await p.locator('#ac-list .ac-item').first().tap()
   await p.setViewportSize({width: 390, height: 844})
-  for (let r = 1; r < 6; r++) {
+  for (let r = 3; r < 6; r++) {
     const pick = v.jaws[r].survivors.find(x => !used.has(x.name))
     used.add(pick.name)
     await p.fill('#answer-input', pick.name)

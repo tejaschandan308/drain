@@ -19,7 +19,6 @@ const css = readFileSync('public/style.css', 'utf8').replace(
 
 const license = [
   'countries-LICENSE',
-  'fonts/anton-LICENSE',
   'fonts/inter-LICENSE',
   'fonts/ibm-plex-mono-LICENSE',
 ]

@@ -3,27 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#121417">
+<meta name="theme-color" content="#F2F6FD">
 <title>THE VISE — Daily constraint trivia</title>
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/ibm-plex-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="is-play">
 <div id="alarm" aria-hidden="true"></div>
 <header>
   <button id="brand" class="brand" aria-label="THE VISE">
-    <svg id="logo" viewBox="0 0 188 32" role="img" aria-label="THE VISE" xmlns="http://www.w3.org/2000/svg">
-      <rect x="0" y="5" width="9" height="22" rx="1.5" fill="#f4f1ea"/>
-      <rect x="9" y="5" width="3" height="22" fill="#ff6224"/>
-      <rect x="17" y="5" width="3" height="22" fill="#ff6224"/>
-      <rect x="20" y="5" width="9" height="22" rx="1.5" fill="#f4f1ea"/>
-      <text x="38" y="25" fill="#f4f1ea" font-family="Anton, Inter, sans-serif" font-size="26" letter-spacing="1.2">THE VISE</text>
+    <svg id="logo" viewBox="0 0 186 42" role="img" aria-label="THE VISE" xmlns="http://www.w3.org/2000/svg">
+      <text x="6" y="34" font-family="Inter, system-ui, sans-serif" font-weight="900" font-size="30" letter-spacing="-0.8" fill="#1B4AC7" stroke="#1B4AC7" stroke-width="8" stroke-linejoin="round" paint-order="stroke fill">THE VISE</text>
+      <text x="6" y="30" font-family="Inter, system-ui, sans-serif" font-weight="900" font-size="30" letter-spacing="-0.8" fill="#FFFFFF" stroke="#2F6BFF" stroke-width="7.5" stroke-linejoin="round" paint-order="stroke fill">THE VISE</text>
+      <path d="M167 4l2.2 5.8L175 12l-5.8 2.2L167 20l-2.2-5.8L159 12l5.8-2.2z" fill="#FFB020" stroke="#D98E0B" stroke-width="1.4" stroke-linejoin="round"/>
     </svg>
   </button>
-  <button id="mode-btn" class="mode-btn" aria-haspopup="dialog" aria-label="Switch mode or category">Daily #1 ▾</button>
+  <button id="mode-btn" class="mode-btn daily" aria-haspopup="dialog" aria-label="Switch mode or category">Daily #1 ▾</button>
   <nav>
     <button id="sound" aria-label="Mute audio" title="Toggle sound"></button>
     <button id="stats" aria-label="Stats and settings" title="Stats and settings" data-icon="stats"></button>
@@ -32,50 +29,48 @@
 </header>
 
 <main>
-  <!-- ACTIVE PLAY VIEW (lands straight here — zero start wall) -->
+  <!-- ACTIVE PLAY VIEW (fixed-viewport shell, zero scroll jump) -->
   <section id="play">
     <div id="rival-bar" class="rival-bar" hidden>
-      <span id="rival-label" class="mono-label"></span>
+      <span id="rival-label" class="rival-label"></span>
       <span id="rival-status" class="rival-status">TIED</span>
     </div>
 
     <div class="play-top">
-      <div class="play-cat" id="play-cat">World Countries</div>
       <div class="round-rail" id="round-rail" aria-label="Round progress"></div>
       <div class="lives" id="lives" aria-label="3 lives remaining"></div>
     </div>
 
-    <div id="chamber" class="chamber" style="--jaw-base: 4%">
-      <div class="caliper caliper-top" aria-hidden="true"></div>
-      <div class="jaw jaw-left" aria-hidden="true"></div>
+    <div id="chamber" class="chamber" style="--jaw-base: 6%">
+      <div class="rail-track" aria-hidden="true"></div>
+      <div class="ruler-ticks" aria-hidden="true"></div>
+      <div class="jaw jaw-left" aria-hidden="true"><span class="jaw-arrow">→</span></div>
       <div class="chamber-core">
-        <div class="pool-row"><span id="pool-readout" class="pool-num">197</span> <span id="pool-noun" class="pool-noun">countries fit</span></div>
-        <span id="round-sub" class="round-sub">Round 1 of 6</span>
+        <div id="pool-readout" class="pool-num">197</div>
+        <div id="pool-noun" class="pool-noun">COUNTRIES LEFT</div>
+        <div id="round-sub" class="round-sub">World Countries · Round 1 of 6</div>
       </div>
-      <div class="jaw jaw-right" aria-hidden="true"></div>
-      <div class="caliper caliper-bot" aria-hidden="true"></div>
+      <div class="jaw jaw-right" aria-hidden="true"><span class="jaw-arrow">←</span></div>
     </div>
 
-    <div id="passive-guide" class="passive-guide">
-      Pick any country to start. Each round adds one tighter rule — <strong>3 lives</strong>, no repeats.
+    <div class="rules-scroll">
+      <div id="passive-guide" class="passive-guide">
+        Pick any country to start. Each round adds one tighter rule — <strong>3 lives</strong>, no repeats.
+      </div>
+      <div id="rules" class="rules" aria-label="Active rules"></div>
     </div>
-
-    <div id="rules" class="rules" aria-label="Active rules"></div>
 
     <div id="dock" class="dock">
-      <div class="dock-top">
-        <div id="feedback" class="feedback" role="status">Type or pick from the list</div>
-        <div class="helper-btns">
-          <button type="button" id="hint-btn" class="dock-pill">Hint (1)</button>
-          <button type="button" id="giveup-btn" class="dock-pill danger">Give up</button>
-        </div>
-      </div>
+      <div id="feedback" class="feedback" role="status">Type or pick from the list</div>
       <div id="hint-banner" class="hint-banner" hidden></div>
 
       <div class="input-wrap">
         <div id="ac-list" class="ac-list" role="listbox" aria-label="Suggestions" hidden></div>
         <form id="guess-form" autocomplete="off">
           <div class="well">
+            <span class="search-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+            </span>
             <input
               id="answer-input"
               aria-label="Your guess"
@@ -91,22 +86,40 @@
             >
             <span id="len-badge" class="len-badge" hidden>0 letters</span>
           </div>
-          <button id="enter" type="submit" class="btn primary guess-btn">Guess</button>
+          <button id="enter" type="submit" class="btn primary guess-btn">GUESS</button>
         </form>
       </div>
 
-      <div id="used-strip" class="used-strip" hidden></div>
+      <div class="helper-btns">
+        <button type="button" id="hint-btn" class="btn-tactile hint-pill">
+          <span class="pill-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.7.5 1.1 1.3 1.2 2.1h4.6c.1-.8.5-1.6 1.2-2.1A6 6 0 0 0 12 3z"/></svg>
+          </span>
+          <span class="pill-txt">Hint (1)</span>
+        </button>
+        <button type="button" id="giveup-btn" class="btn-tactile giveup-pill">
+          <span class="pill-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2.5 4.5L16 13H5"/></svg>
+          </span>
+          <span class="pill-txt">Give up</span>
+        </button>
+      </div>
+
+      <div class="dock-foot">
+        <div id="used-strip" class="used-strip" hidden></div>
+        <div id="streak-foot" class="streak-foot"></div>
+      </div>
     </div>
 
     <div id="cleared-panel" class="cleared-panel" hidden>
       <div class="cleared-head">
         <div>
-          <span class="pass-tag">Round cleared</span>
+          <span class="pass-tag">✓ Round cleared</span>
           <h2 id="cleared-answer">France</h2>
         </div>
         <span id="cleared-meta" class="cleared-meta"></span>
       </div>
-      <button id="next-round-btn" class="btn primary wide">Next Round (2/6) →</button>
+      <button id="next-round-btn" class="btn mint wide">Next Round (2/6) →</button>
     </div>
   </section>
 
@@ -151,7 +164,7 @@
 
     <div class="receipt-card">
       <div class="bd-head">
-        <span class="mono-label">Thermal Receipt</span>
+        <span class="mono-label">Score Card</span>
         <span class="mono-label dim">Swipe sideways to share</span>
       </div>
       <div class="receipt-wrap">

@@ -45,16 +45,17 @@ function save(key, value) {
   } catch {}
 }
 
-// Viewport & mobile keyboard detection
+// Viewport tracking (zero body.compact height-collapse jump)
+const isCoarse = () => matchMedia('(pointer:coarse)').matches
 function layout() {
   const v = window.visualViewport
-  const height = Math.min(innerHeight, v?.height || innerHeight)
+  const height = Math.round(v ? v.height : innerHeight)
+  const offsetTop = Math.round(v ? v.offsetTop : 0)
   document.documentElement.style.setProperty('--vh', height + 'px')
-  const isCompact =
-    height < 525 ||
-    height < innerHeight * 0.78 ||
-    (height < 635 && document.activeElement === $('#answer-input') && innerWidth < 600 && screen.height - height > 180)
-  document.body.classList.toggle('compact', isCompact)
+  document.documentElement.style.setProperty('--vtop', offsetTop + 'px')
+  if (document.body.classList.contains('is-play') && window.scrollY !== 0) {
+    window.scrollTo(0, 0)
+  }
 }
 window.addEventListener('resize', layout)
 window.visualViewport?.addEventListener('resize', layout)
@@ -88,7 +89,7 @@ $('#sound').onclick = () => {
     audio.unlock({prime: false})
     audio.relay()
   }
-  if (state === 'live') focusInput()
+  if (state === 'live' && !isCoarse()) focusInput()
 }
 $('#sound').onpointerdown = e => e.preventDefault()
 
@@ -166,6 +167,8 @@ function clearTimers() {
 function showView(view) {
   $('#play').hidden = view !== 'play'
   $('#results').hidden = view !== 'results'
+  document.body.classList.toggle('is-play', view === 'play')
+  layout()
   if (view === 'results') window.scrollTo({top: 0})
 }
 
@@ -173,7 +176,7 @@ function updateModeButton() {
   const btn = $('#mode-btn')
   if (activeDuel) {
     btn.textContent = `${activeDuel.handle ? 'vs ' + activeDuel.handle : 'Duel'} ▾`
-    btn.className = 'mode-btn daily'
+    btn.className = 'mode-btn duel'
   } else if (isDailyRun) {
     btn.textContent = `Daily #${daily.dayNum} ▾`
     btn.className = 'mode-btn daily'
@@ -191,7 +194,7 @@ function setFeedback(text, kind = '') {
 
 function setJawClamp(poolCount, totalCount) {
   const ratio = Math.log(Math.max(1, poolCount)) / Math.log(Math.max(2, totalCount))
-  const pct = Math.max(4, Math.min(37, Math.round(4 + (1 - ratio) * 33)))
+  const pct = Math.max(4, Math.min(27, Math.round(4 + (1 - ratio) * 23)))
   const chamber = $('#chamber')
   chamber.style.setProperty('--jaw-base', pct + '%')
   chamber.classList.remove('crushed', 'recoil')
@@ -227,6 +230,9 @@ function animatePoolCount(from, to) {
   odometerRaf = requestAnimationFrame(step)
 }
 
+const HEART_ALIVE = `<svg class="heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.3s-7.4-4.7-9.6-9.1C.8 9 2.3 4.8 6.4 4.1c2.1-.4 4 .6 5.6 2.5 1.6-1.9 3.5-2.9 5.6-2.5 4.1.7 5.6 4.9 4 8.1-2.2 4.4-9.6 9.1-9.6 9.1z" fill="#FF4D5A" stroke="#C9293A" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.8 7.5c.8-1 2-1.4 3.1-1.1" fill="none" stroke="#FFC4C9" stroke-width="1.8" stroke-linecap="round"/></svg>`
+const HEART_LOST = `<svg class="heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.3s-7.4-4.7-9.6-9.1C.8 9 2.3 4.8 6.4 4.1c2.1-.4 4 .6 5.6 2.5 1.6-1.9 3.5-2.9 5.6-2.5 4.1.7 5.6 4.9 4 8.1-2.2 4.4-9.6 9.1-9.6 9.1z" fill="#FFF0F2" stroke="#F08A95" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 6.8l-1.5 3.6 2.4 2.2-1.6 3.9" fill="none" stroke="#E06371" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+
 function renderLives(popIndex = -1) {
   const el = $('#lives')
   el.replaceChildren()
@@ -235,7 +241,7 @@ function renderLives(popIndex = -1) {
     const span = document.createElement('span')
     const alive = i < livesLeft
     span.className = 'life-dot' + (alive ? '' : ' lost') + (i === popIndex ? ' pop' : '')
-    span.textContent = alive ? '♥' : '♡'
+    span.innerHTML = alive ? HEART_ALIVE : HEART_LOST
     el.append(span)
   }
 }
@@ -246,11 +252,13 @@ function renderRoundRail() {
   for (let i = 0; i < 6; i++) {
     const pip = document.createElement('div')
     pip.className = 'round-pip'
-    pip.textContent = i + 1
     if (i < roundRecords.length) {
-      pip.classList.add(roundRecords[i].cleared ? 'cleared' : 'crushed')
-    } else if (i === roundIdx && state !== 'over') {
-      pip.classList.add('active')
+      const ok = roundRecords[i].cleared
+      pip.classList.add(ok ? 'cleared' : 'crushed')
+      pip.textContent = ok ? '✓' : '✗'
+    } else {
+      pip.textContent = i + 1
+      if (i === roundIdx && state !== 'over') pip.classList.add('active')
     }
     if (activeDuel && activeDuel.cleared > 0 && i === activeDuel.cleared - 1) {
       pip.classList.add('rival-pin')
@@ -284,6 +292,33 @@ function updateRivalBar() {
   }
 }
 
+function ruleIcon(rule, catId) {
+  const id = rule.id || ''
+  if (id.startsWith('no-')) return '🚫'
+  if (id.startsWith('has-')) return '🔤'
+  if (id.startsWith('len-')) return '📏'
+  if (id.startsWith('start-')) return '🅰️'
+  if (id.startsWith('end-')) return '🔚'
+  if (id === 'double') return '👯'
+  if (id === 'one-word' || id.startsWith('w-') || id === 'st-1w' || id === 'st-2w') return '✏️'
+  if (id.startsWith('reg-') || id === 'st-west' || id === 'st-midwest' || id === 'st-ne') return '🌍'
+  if (id === 'landlocked' || id === 'cap-ll' || id === 'st-ll') return '⛰️'
+  if (id === 'coastal' || id === 'cap-coast' || id === 'st-coast' || id.startsWith('st-atlantic') || id.startsWith('st-gulf') || id.startsWith('st-pacific')) return '🌊'
+  if (id === 'island') return '🏝️'
+  if (id === 'borders-3' || id === 'st-canada') return '🗺️'
+  if (id.startsWith('hemi-')) return '🧭'
+  if (id.startsWith('lang-')) return '💬'
+  if (id === 'euro') return '💶'
+  if (id === 'match-letter' || id === 'diff-letter') return '🔗'
+  if (id.startsWith('yr-')) return '🎬'
+  if (id.startsWith('the-')) return '🎞️'
+  if (id.startsWith('el-')) return '⚗️'
+  if (id.startsWith('st-wmiss') || id.startsWith('st-emiss')) return '🛶'
+  if (id === 'st-orig') return '⭐'
+  if (catId === 'animals') return '🐾'
+  return '🎯'
+}
+
 // Render ONLY filter rules (jaws[1..roundIdx]) — no redundant base category card!
 function renderRules({revealNew = true} = {}) {
   const guide = $('#passive-guide')
@@ -300,11 +335,11 @@ function renderRules({revealNew = true} = {}) {
   for (let i = 1; i <= roundIdx; i++) {
     const jaw = activeVise.jaws[i]
     const plate = document.createElement('div')
-    plate.className = 'rule-plate'
+    plate.className = `rule-plate tone-${(i - 1) % 4}`
     plate.dataset.jawIdx = i
     if (revealNew && i === roundIdx) plate.classList.add('is-new')
     plate.innerHTML = `
-      <span class="rule-idx">0${i}</span>
+      <span class="rule-ico" aria-hidden="true">${ruleIcon(jaw.rule, activeVise.category.id)}</span>
       <div class="rule-body">
         <div class="rule-label">${jaw.rule.label}</div>
         <div class="rule-reason" hidden></div>
@@ -349,7 +384,8 @@ function updateHintUI() {
   const banner = $('#hint-banner')
   const left = Math.max(0, 1 - hintsUsed)
   btn.disabled = left === 0
-  btn.textContent = left ? 'Hint (1)' : 'Hint used'
+  const txt = btn.querySelector('.pill-txt')
+  if (txt) txt.textContent = left ? 'Hint (1)' : 'Hint used'
   if (roundHintText) {
     banner.hidden = false
     banner.innerHTML = `Hint: <strong>${roundHintText}</strong>`
@@ -363,8 +399,20 @@ function resetGiveUpBtn() {
   clearTimeout(giveUpConfirmTimer)
   const btn = $('#giveup-btn')
   btn.dataset.armed = ''
-  btn.textContent = 'Give up'
+  const txt = btn.querySelector('.pill-txt')
+  if (txt) txt.textContent = 'Give up'
   btn.classList.remove('confirm')
+}
+
+function updateStreakFoot() {
+  const el = $('#streak-foot')
+  if (!el) return
+  daily = dailyMeta()
+  const stats = getStats()
+  const hrs = Math.floor(Math.max(0, daily.nextUtc - Date.now()) / 3600000)
+  const mins = Math.floor((Math.max(0, daily.nextUtc - Date.now()) % 3600000) / 60000)
+  const streakPart = stats.currentStreak > 0 ? ` · STREAK: ${stats.currentStreak} 🔥` : ''
+  el.textContent = `NEXT DAILY IN ${hrs}H ${mins}M${streakPart}`
 }
 
 // Autocomplete dropdown (unfiltered category items — zero spoilers)
@@ -469,9 +517,9 @@ function startGame({categoryIdx, seed, dailyRun = false, duel = null}) {
 
   audio.prepareRound()
   updateModeButton()
-  $('#play-cat').textContent = activeVise.category.title
   $('#answer-input').placeholder = activeVise.category.placeholder
-  $('#pool-noun').textContent = `${activeVise.category.plural} fit`
+  $('#pool-noun').textContent = `${activeVise.category.plural.toUpperCase()} LEFT`
+  updateStreakFoot()
   showView('play')
   openRound(0)
 }
@@ -491,7 +539,7 @@ function openRound(idx) {
   $('#answer-input').disabled = false
   $('#answer-input').value = ''
   $('#enter').disabled = false
-  $('#round-sub').textContent = `Round ${roundIdx + 1} of 6`
+  $('#round-sub').textContent = `${activeVise.category.title} · Round ${roundIdx + 1} of 6`
   setJawClamp(jaw.poolCount, activeVise.jaws[0].poolCount)
   if (idx === 0) {
     $('#pool-readout').textContent = jaw.poolCount
@@ -510,8 +558,17 @@ function openRound(idx) {
   renderUsedStrip()
   updateLenBadge()
   updateHintUI()
-  setFeedback(roundIdx === 0 ? 'Type or pick from the list' : 'New rule clamped — pick an answer that fits all rules')
-  if (!matchMedia('(pointer:coarse)').matches) focusInput()
+  setFeedback(roundIdx === 0 ? 'Type or pick from the list' : 'New rule added — pick an answer that fits all rules')
+  if (!isCoarse()) focusInput()
+}
+
+$('#answer-input').onfocus = () => {
+  requestAnimationFrame(() => {
+    if (document.body.classList.contains('is-play') && window.scrollY !== 0) {
+      window.scrollTo(0, 0)
+    }
+    layout()
+  })
 }
 
 $('#answer-input').oninput = () => {
@@ -744,7 +801,8 @@ $('#giveup-btn').onclick = () => {
   const btn = $('#giveup-btn')
   if (btn.dataset.armed !== '1') {
     btn.dataset.armed = '1'
-    btn.textContent = 'Sure? Give up'
+    const txt = btn.querySelector('.pill-txt')
+    if (txt) txt.textContent = 'Sure? Give up'
     btn.classList.add('confirm')
     clearTimeout(giveUpConfirmTimer)
     giveUpConfirmTimer = setTimeout(resetGiveUpBtn, 3200)
@@ -1095,7 +1153,7 @@ function modal(html) {
 }
 function closeModal() {
   dialog.close()
-  if (state === 'live') focusInput()
+  if (state === 'live' && !isCoarse()) focusInput()
 }
 $('#close').onclick = closeModal
 dialog.oncancel = e => {

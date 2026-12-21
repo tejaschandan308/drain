@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#ffbf06">
+<title>DRAIN — Daily trivia survival</title>
+<link rel="icon" href="mark.svg">
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="alarm"></div>
+<header>
+<svg id="logo" viewBox="0 0 270 51" role="img" aria-label="DRAIN" xmlns="http://www.w3.org/2000/svg"><g transform="translate(26 1) skewX(-27)" fill-rule="evenodd" fill="#14120e">
+<path d="M0 0h28Q52 0 52 24T28 49H0ZM17 13v23h8q10 0 10-12T25 13Z"/>
+<path d="M55 0h32q18 0 18 16 0 12-12 16l13 17H85L74 33h-2v16H55Zm17 12v10h10q6 0 6-5t-6-5Z"/>
+<path d="M101 49 119 0h24l19 49h-19l-3-9h-18l-3 9Zm25-20h11l-6-17Z"/>
+<path d="M163 0h17v49h-17ZM184 49V0h18l20 25V0h17v49h-17l-21-26v26Z"/>
+</g></svg>
+<div id="mode"></div>
+<nav>
+<button id="sound" aria-label="Mute audio" title="Sound"></button>
+<button id="stats" aria-label="Your tickets" title="Your tickets" data-icon="stats"></button>
+<button id="help" aria-label="How to play" title="How to play" data-icon="help"></button>
+</nav>
+</header>
+<main>
+<i class="screw left"></i><i class="screw right"></i>
+<section id="game">
+<div class="title"><button id="prev" aria-label="Previous prompt"></button><button id="switch" aria-label="Switch prompt"><h1></h1></button><button id="next" aria-label="Next prompt"></button></div>
+<div id="duel"></div>
+<div class="assembly">
+<div id="tank">
+<div id="flaps" aria-hidden="true"></div>
+<span id="timer" class="sr">15.0 seconds</span>
+</div>
+<div id="strip" aria-hidden="true"></div>
+<div class="meter score"><b id="count">0</b> answers</div>
+<div class="meter rate"><b id="rate">1.0×</b> drain</div>
+<div id="display" role="status"></div>
+</div>
+<form>
+<div class="well"><input aria-label="Your answer" placeholder="Type an answer…" autofocus autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="90"></div>
+<button id="enter" class="key red" aria-label="Submit answer" data-icon="enter"></button>
+</form>
+<div id="hint">Type to start <span>•</span> +4s per hit</div>
+<div id="chain"></div>
+<footer><i class="grille"></i><button class="printer" aria-label="Open ticket collection" title="Your tickets"><i></i></button><i class="grille"></i></footer>
+</section>
+<section id="results" hidden>
+<div class="mouth"></div>
+<div class="feed">
+<div id="ticket">
+<canvas id="paper" width="840" height="1170" role="img"></canvas>
+<div id="back" hidden></div>
+</div>
+</div>
+<div class="tools"><button id="flip">Flip ticket</button><button id="challenge">Copy duel link</button><button id="card">Save PNG</button></div>
+<div class="actions"><button class="key" id="retry">Replay</button><button class="key red" id="share">Share ticket</button></div>
+<button id="another">Switch prompt</button>
+<div id="notice" role="status"></div>
+</section>
+</main>
+<dialog><button id="close" data-icon="close" aria-label="Close"></button><div id="content"></div></dialog>
+<script type="module" src="game.js"></script>
+</body></html>

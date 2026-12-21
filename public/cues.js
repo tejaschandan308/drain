@@ -41,7 +41,65 @@ export function render(rawName) {
     tone(t, 920, 0.012, level * 0.22, 0.001, 140, 3.0)
   }
 
-  if (name.startsWith('clamp')) {
+  const bell = (start, hz, length, level) => {
+    // Inharmonic partials: struck steel instead of a musical note.
+    for (const [m, l] of [[1, 1], [1.51, 0.7], [2.13, 0.55], [2.87, 0.36], [4.1, 0.2]]) {
+      tone(start, hz * m, length / Math.sqrt(m), level * l, 0.001, 0, 3.2)
+    }
+  }
+
+  if (name.startsWith('slam')) {
+    const idx = Number(name[4])
+    tone(0, 165 + idx * 6, 0.55, 0.34, 0.002, 120, 2.2)
+    tone(0, 82 + idx * 4, 0.6, 0.26, 0.002, 44, 2)
+    noise(0, 0.3, 0.3, 1500, 160, 1.1, 'lp', 0.001, 2.6)
+    noise(0, 0.05, 0.22, 3600, 1500, 1.4, 'bp', 0.001, 2.4)
+    bell(0.004, 310 + idx * 46, 0.95, 0.07 + idx * 0.006)
+    for (let i = 0; i < 9 - idx; i++) noise(0.12 + i * 0.034, 0.02, 0.035, 5200 - i * 320, 3000, 3, 'bp', 0.001, 3)
+  } else if (name.startsWith('key')) {
+    const idx = Number(name[3])
+    noise(0, 0.012, 0.05, 3000 + idx * 260, 1800, 2.6, 'bp', 0.001, 3)
+    tone(0, 480 + idx * 60, 0.028, 0.045, 0.001, 90, 3)
+  } else if (name.startsWith('tier')) {
+    const t = Number(name[4])
+    latch(0, 0.09, 260)
+    if (t === 0) {
+      felt(0.01, root * 0.75, 0.16, 0.2)
+    } else {
+      const run = t === 1 ? [1, 1.4983] : [1, 1.2599, 1.4983, 2, 2.5198, 2.9966]
+      run.forEach((m, i) => felt(0.01 + i * 0.062, root * m, 0.15, 0.3 + i * 0.05))
+      if (t === 2) noise(0.2, 0.6, 0.03, 7000, 9000, 1.2, 'bp', 0.1, 1.8)
+    }
+  } else if (name === 'strain') {
+    // Two seconds of steel that wants to give way.
+    tone(0, 92, 1.32, 0.12, 0.7, -190, 0.5, 'saw')
+    tone(0, 139, 1.32, 0.07, 0.9, -300, 0.5, 'saw')
+    noise(0, 1.32, 0.1, 380, 5200, 2.4, 'bp', 1.1, 0.4)
+    for (let i = 0; i < 16; i++) {
+      const at = 1.28 * (1 - (1 - i / 16) ** 1.7)
+      noise(at, 0.03, 0.07, 1800 + i * 160, 900, 3.4, 'bp', 0.001, 3)
+    }
+  } else if (name === 'diamond') {
+    noise(0, 0.4, 0.2, 7000, 1400, 1, 'bp', 0.001, 2.2)
+    tone(0, 146, 0.7, 0.2, 0.002, 80, 2)
+    ;[1, 1.2599, 1.4983, 2, 2.5198, 2.9966, 4].forEach((m, i) => {
+      felt(0.06 + i * 0.075, root * m, 0.12, 1.1)
+      tone(0.06 + i * 0.075, root * m * 1.004, 1.3, 0.05, 0.01, 0, 2.2)
+    })
+    noise(0.3, 1.4, 0.022, 8200, 9600, 1.2, 'bp', 0.4, 1.6)
+  } else if (name === 'shatter') {
+    tone(0, 150, 0.7, 0.34, 0.002, 116, 2)
+    noise(0, 0.5, 0.32, 2600, 180, 1, 'lp', 0.001, 2.2)
+    for (let i = 0; i < 18; i++) tone(0.02 + i * 0.021, 1500 + ((i * 977) % 3600), 0.13, 0.05, 0.001, 0, 3.4)
+    felt(0.42, root * 0.5946, 0.12, 0.4)
+    felt(0.66, root * 0.5, 0.14, 0.8)
+  } else if (name === 'crack') {
+    noise(0, 0.05, 0.3, 2800, 700, 1.4, 'bp', 0.001, 2.6)
+    noise(0.05, 0.03, 0.18, 4200, 1500, 2, 'bp', 0.001, 3)
+    tone(0, 196, 0.24, 0.17, 0.002, 90, 2.6)
+    tone(0, 208, 0.22, 0.12, 0.002, 90, 2.8)
+    bell(0.01, 205, 0.4, 0.05)
+  } else if (name.startsWith('clamp')) {
     const idx = Math.max(0, Math.min(5, Number(name.slice(5)) || 0))
     const steelHz = 88 + idx * 6 // rises slightly as jaws tighten
     const hissHz = 1800 + idx * 320
@@ -182,7 +240,8 @@ export function render(rawName) {
     for (let i = 0; i < count; i++) {
       const u = i / Math.max(1, count - 1)
       const freq = Math.min(rate * 0.42, Math.max(40, f0 + (f1 - f0) * u))
-      const f = 2 * Math.sin((Math.PI * freq) / rate)
+      // Past this limit the filter feeds back on itself and blows up.
+      const f = Math.min(2 * Math.sin((Math.PI * freq) / rate), 0.92 * (Math.sqrt(damp * damp + 4) - damp))
       const x = rand()
       low += f * band
       const high = x - low - damp * band

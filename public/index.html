@@ -3,196 +3,86 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#100c29">
-<title>THE VISE — Daily constraint trivia</title>
+<meta name="theme-color" content="#14161b">
+<title>THE VISE: the daily squeeze</title>
+<meta name="description" content="Six rules. Three lives. One very nervous lump of coal. Survive the squeeze and he turns into a diamond.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="THE VISE: pressure makes diamonds">
+<meta property="og:description" content="Six rules. Three lives. One very nervous lump of coal. How much pressure can you take?">
+<meta property="og:image" content="og.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="is-play">
-<div id="scenery" aria-hidden="true"><canvas id="sky"></canvas></div>
-<div id="alarm" aria-hidden="true"></div>
-<header>
-  <button id="brand" class="brand" aria-label="THE VISE">
-    <span id="logo" aria-hidden="true"><small>THE</small> <b>VISE</b></span>
-  </button>
-  <button id="mode-btn" class="mode-btn daily" aria-haspopup="dialog" aria-label="Switch mode or category">Daily #1 ▾</button>
-  <nav>
-    <button id="sound" aria-label="Unmute audio" title="Toggle sound"></button>
-    <button id="stats" aria-label="Stats and settings" title="Stats and settings" data-icon="stats"></button>
-    <button id="help" aria-label="How to play" title="How to play" data-icon="help"></button>
-  </nav>
-</header>
+<body>
+<div id="app" data-view="intro">
+  <canvas id="stage" aria-hidden="true"></canvas>
 
-<main>
-  <!-- ACTIVE PLAY VIEW (fixed-viewport shell, zero scroll jump) -->
-  <section id="play">
-    <div id="rival-bar" class="rival-bar" hidden>
-      <span id="rival-label" class="rival-label"></span>
-      <span id="rival-status" class="rival-status">TIED</span>
+  <header id="top" class="jaw">
+    <div class="bar">
+      <button id="menu-btn" class="icon" aria-label="Menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div id="rail" class="rail" role="img" aria-label="Round 1 of 6"></div>
+      <button id="sound" class="icon" aria-label="Mute"></button>
     </div>
-
-    <div class="play-top">
-      <span id="round-title" class="round-title"></span>
-      <div class="round-rail" id="round-rail" role="img" aria-label="Round progress"></div>
-      <div class="lives" id="lives" role="img" aria-label="3 lives remaining"></div>
+    <h1 id="title" class="title"><small>THE</small>VISE</h1>
+    <div id="play-head" class="play-head">
+      <div class="noun"><span id="noun"></span><span id="lives" role="img"></span></div>
+      <div id="rules" class="rules" aria-label="Rules in play"></div>
     </div>
+  </header>
 
-    <h1 id="pool-noun" class="pool-noun"></h1>
-    <div id="chamber" class="chamber" role="group" aria-label="Rule fit count">
-      <canvas id="energy" aria-hidden="true"></canvas>
-      <div class="jaw jaw-left" aria-hidden="true"><i></i></div>
-      <div class="jaw jaw-right" aria-hidden="true"><i></i></div>
-      <div class="chamber-core" aria-hidden="true">
-        <span id="pool-readout" class="pool-num"></span>
-        <span class="fit-label">Answers fit</span>
-        <span id="pool-delta" class="pool-delta"></span>
+  <main id="gap">
+    <div id="count" class="count"><b id="num"></b><span id="count-label">answers fit</span></div>
+    <div id="shout" class="shout" role="status" aria-live="polite"></div>
+  </main>
+
+  <footer id="bottom" class="jaw">
+    <section id="intro" class="panel">
+      <p id="pitch" class="pitch"></p>
+      <button id="start" class="btn">Start squeezing</button>
+      <p id="intro-foot" class="foot"></p>
+    </section>
+
+    <section id="play" class="panel">
+      <div class="tray">
+        <div id="feedback" class="feedback" role="status"></div>
+        <div id="ac" class="ac" role="listbox" aria-label="Suggestions" hidden></div>
       </div>
-      <span id="pool-summary" class="sr-only" role="status" aria-atomic="true"></span>
-    </div>
-
-    <div class="rules-scroll">
-      <div id="passive-guide" class="passive-guide">
-        Pick any country to start. Each round adds one tighter rule — <strong>3 lives</strong>, no repeats.
-      </div>
-      <div id="rules" class="rules" aria-label="Active rules"></div>
-    </div>
-
-    <div id="dock" class="dock">
-      <div id="hint-banner" class="hint-banner" hidden></div>
-
-      <div class="input-wrap">
-        <div class="input-status">
-          <div id="feedback" class="feedback" role="status" aria-atomic="true"></div>
-          <div id="ac-list" class="ac-list" role="listbox" aria-label="Category suggestions" hidden></div>
+      <form id="form" autocomplete="off">
+        <div class="field">
+          <input id="answer" role="combobox" aria-expanded="false" aria-controls="ac" aria-autocomplete="list" aria-label="Your answer" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="90">
+          <span id="len" class="len" hidden></span>
         </div>
-        <form id="guess-form" autocomplete="off">
-          <div class="well">
-            <span class="search-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-            </span>
-            <input
-              id="answer-input"
-              role="combobox"
-              aria-expanded="false"
-              aria-label="Your guess"
-              aria-autocomplete="list"
-              aria-controls="ac-list"
-              placeholder="Search countries…"
-              autocomplete="off"
-              autocapitalize="words"
-              autocorrect="on"
-              spellcheck="true"
-              enterkeyhint="go"
-              maxlength="90"
-            >
-            <span id="len-badge" class="len-badge" hidden>0 letters</span>
-          </div>
-          <button id="enter" type="submit" class="btn primary guess-btn">Guess <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
-        </form>
+        <button id="go" class="btn" type="submit">Squeeze</button>
+      </form>
+      <div class="aids">
+        <button id="hint" type="button">Hint</button>
+        <button id="quit" type="button">Give up</button>
       </div>
+    </section>
 
-      <div class="helper-btns">
-        <button type="button" id="hint-btn" class="btn-tactile hint-pill">
-          <span class="pill-ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.7.5 1.1 1.3 1.2 2.1h4.6c.1-.8.5-1.6 1.2-2.1A6 6 0 0 0 12 3z"/></svg>
-          </span>
-          <span class="pill-txt">Hint (1)</span>
-        </button>
-        <button type="button" id="giveup-btn" class="btn-tactile giveup-pill">
-          <span class="pill-ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2.5 4.5L16 13H5"/></svg>
-          </span>
-          <span class="pill-txt">Give up</span>
-        </button>
+    <section id="results" class="panel">
+      <p id="r-meta" class="foot"></p>
+      <h2 id="r-rank"></h2>
+      <p id="r-roast" class="pitch"></p>
+      <div class="r-bar"><b id="r-num"></b><span id="r-of"></span></div>
+      <p id="r-duel" class="duel" hidden></p>
+      <button id="share" class="btn">Make a friend sweat</button>
+      <div class="pair">
+        <button id="save-card" class="btn ghost">Save card</button>
+        <button id="again" class="btn ghost">Practice</button>
       </div>
+      <p id="notice" class="foot" role="status"></p>
+      <ol id="log" class="log"></ol>
+      <div id="saved" class="saved"></div>
+      <label class="sign">Sign your challenges <input id="handle" maxlength="10" placeholder="Your name" autocomplete="off"></label>
+      <p id="r-foot" class="foot"></p>
+    </section>
+  </footer>
+</div>
 
-      <div class="dock-foot">
-        <div id="used-strip" class="used-strip" hidden></div>
-        <div id="streak-foot" class="streak-foot"></div>
-      </div>
-    </div>
-
-    <div id="cleared-panel" class="cleared-panel" hidden>
-      <div class="cleared-head">
-        <div>
-          <span class="pass-tag">✓ Round cleared</span>
-          <h2 id="cleared-answer">France</h2>
-        </div>
-        <span id="cleared-meta" class="cleared-meta"></span>
-      </div>
-      <button id="next-round-btn" class="btn mint wide">Next Round (2/6) →</button>
-    </div>
-  </section>
-
-  <!-- RESULTS VIEW -->
-  <section id="results" hidden>
-    <div class="res-hero">
-      <div class="res-top">
-        <span id="res-kicker" class="mono-label">DAILY #1 · WORLD COUNTRIES</span>
-        <span id="res-badge" class="res-badge">FLAWLESS</span>
-      </div>
-      <h1 id="res-headline">6 / 6 Cleared</h1>
-      <div id="res-lives" class="res-lives"></div>
-
-      <div id="saved-strip" class="saved-strip" hidden>
-        <div class="saved-title">Could have saved you</div>
-        <div id="saved-chips" class="survivor-list"></div>
-      </div>
-
-      <pre id="share-preview" class="share-preview" aria-label="Share preview"></pre>
-
-      <div class="res-primary">
-        <button id="share-btn" class="btn primary">Share / Copy</button>
-        <button id="again-btn" class="btn secondary">Play Practice</button>
-      </div>
-      <div id="notice" class="notice" role="status"></div>
-    </div>
-
-    <div id="breakdown" class="breakdown">
-      <div class="bd-card">
-        <div class="bd-head"><span class="mono-label">Run Log</span><span id="bd-summary" class="mono-label dim"></span></div>
-        <div id="bd-rounds" class="bd-jaws"></div>
-      </div>
-      <div class="bd-card">
-        <div class="bd-head">
-          <span class="mono-label">All Matching Answers</span>
-          <div id="bd-tabs" class="bd-tabs"></div>
-        </div>
-        <div id="bd-rule-label" class="bd-rule-label"></div>
-        <div id="bd-survivors" class="survivor-list"></div>
-      </div>
-    </div>
-
-    <div class="receipt-card">
-      <div class="bd-head">
-        <span class="mono-label">Score Card</span>
-        <span class="mono-label dim">Swipe sideways to share</span>
-      </div>
-      <div class="receipt-wrap">
-        <div class="slot-lip" aria-hidden="true"></div>
-        <div class="feed">
-          <div id="ticket">
-            <canvas id="paper" width="840" height="1180" role="img"></canvas>
-          </div>
-        </div>
-      </div>
-      <div class="res-tools">
-        <button id="duel-btn" class="text-btn">Duel Link</button>
-        <button id="copy-img-btn" class="text-btn">Copy PNG</button>
-        <button id="png-btn" class="text-btn">Save PNG</button>
-        <button id="tag-btn" class="text-btn">Tag</button>
-      </div>
-    </div>
-  </section>
-</main>
-
-<dialog id="modal">
-  <button id="close" class="icon-close" data-icon="close" aria-label="Close"></button>
-  <div id="content"></div>
-</dialog>
-
+<dialog id="modal"><button id="close" class="icon" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div id="content"></div></dialog>
 <script type="module" src="game.js"></script>
 </body>
 </html>

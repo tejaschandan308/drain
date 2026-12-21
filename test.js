@@ -11,6 +11,7 @@ import {
   encodeDuel,
   getHint,
 } from './public/vise.js'
+import {maxPressure, rankOf, tierOf} from './public/rarity.js'
 
 mkdirSync('scratch', {recursive: true})
 const execPath = ['/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find(existsSync)
@@ -66,7 +67,7 @@ function assertViseInvariants(v) {
   const last = v.jaws[5]
   assert.ok(thematic >= 2 && lexical <= 3)
   assert.ok(last.poolCount >= cat.finalMin && last.poolCount <= cat.finalMax)
-  assert.ok(last.survivors.some(x => x.fame === 1))
+  assert.ok(last.survivors.filter(x => x.fame === 1).length >= 2)
 }
 
 const now = Date.now()
@@ -82,243 +83,130 @@ for (let c = 0; c < CATEGORIES.length; c++) {
 }
 console.log(`✓ 965 generated Vises passed (daily avg ${(sumThematic / 365).toFixed(2)} thematic/5)`)
 
-// 4. v2 Duel codec
-const hash = encodeDuel({categoryIdx: 2, seed: 'D1', cleared: 5, livesLeft: 2, hintsUsed: 1, handle: 'Alex!'}, false)
-assert.deepEqual(decodeDuel(hash), {categoryIdx: 2, seed: 'D1', cleared: 5, livesLeft: 2, hintsUsed: 1, handle: 'ALEX'})
-const offCode = encodeDuel({categoryIdx: 0, seed: 'ABC123', cleared: 6, livesLeft: 3, hintsUsed: 0, handle: 'Mia'}, true)
-assert.match(offCode, /^VISE-2-0-ABC123-6-3-0-MIA$/)
-console.log('✓ v2 Duel codec verified')
+// 4. Variety: a year of dailies must not lean on the same few rules
+for (let c = 0; c < CATEGORIES.length; c++) {
+  const openers = {}
+  const seen = {}
+  for (let t = 0; t < 60; t++) {
+    const rules = createVise(c, 'D' + (c + 1 + 6 * t)).jaws.slice(1).map(j => j.rule.id)
+    openers[rules[0]] = (openers[rules[0]] || 0) + 1
+    for (const id of rules) seen[id] = (seen[id] || 0) + 1
+  }
+  assert.ok(Object.keys(openers).length >= 20, `${CATEGORIES[c].id}: only ${Object.keys(openers).length} openers in 60 dailies`)
+  assert.ok(Math.max(...Object.values(openers)) <= 6, `${CATEGORIES[c].id}: an opener repeats too often`)
+  assert.ok(Math.max(...Object.values(seen)) <= 40, `${CATEGORIES[c].id}: a rule appears in too many dailies`)
+}
+console.log('✓ Dailies stay varied in every category')
 
-// 5. Desktop Playwright E2E flow
+// 5. Rarity, scoring and challenge codes
+for (const cat of CATEGORIES) {
+  const tiers = new Set(cat.items.map(i => tierOf(cat.id, i)))
+  assert.equal(tiers.size, 3, `${cat.id} needs all three rarity tiers`)
+}
+assert.ok(maxPressure(sampleVise) > 40000 && maxPressure(sampleVise) <= 69000)
+assert.equal(rankOf({cleared: 2, livesLeft: 0, hintsUsed: 0, pressure: 9000, best: 69000}), 2)
+assert.equal(rankOf({cleared: 6, livesLeft: 3, hintsUsed: 0, pressure: 69000, best: 69000}), 8)
+assert.equal(rankOf({cleared: 6, livesLeft: 3, hintsUsed: 1, pressure: 69000, best: 69000}), 7)
+const duel = {categoryIdx: 2, seed: 'D1', cleared: 5, livesLeft: 2, hintsUsed: 1, pressure: 31000, handle: 'Alex!'}
+assert.deepEqual(decodeDuel(encodeDuel(duel)), {...duel, handle: 'ALEX'})
+assert.deepEqual(decodeDuel(encodeDuel({...duel, handle: ''}, true)), {...duel, handle: ''})
+assert.equal(decodeDuel('#duel=2-0-D1-6-3-0'), null)
+console.log('✓ Rarity, ranks and challenge codes verified')
+
+// 6. Real play, at desktop, phone and phone-with-keyboard sizes
 const browser = await chromium.launch({executablePath: execPath, args: ['--no-sandbox']})
-try {
-  const page = await browser.newPage({
-    viewport: {width: 1280, height: 800},
-    permissions: ['clipboard-read', 'clipboard-write'],
-  })
-  const errors = []
-  page.on('pageerror', e => errors.push('pageerror: ' + e.message))
-  page.on('console', m => {
-    if (m.type() === 'error') errors.push('console: ' + m.text())
-  })
+const today = dailyMeta()
+const vise = createVise(today.categoryIdx, today.seed)
+const view = page => page.evaluate(() => document.getElementById('app').dataset.view)
 
-  await page.goto(URL)
-  await page.evaluate(() => localStorage.clear())
-  await page.reload()
-  await page.waitForSelector('#answer-input')
-
-  // Lands straight inside Round 1 (zero start wall!) with passive guide and 3 lives
-  assert.equal(await page.locator('#passive-guide').isVisible(), true)
-  assert.equal(await page.locator('#rules .rule-plate').count(), 0)
-  assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
-  await page.screenshot({path: 'scratch/desktop-round1.png'})
-
-  const meta = dailyMeta()
-  const dailyVise = createVise(meta.categoryIdx, meta.seed)
-
-  const meter = async r => {
-    const current = dailyVise.jaws[r].poolCount
-    await page.waitForFunction(count => document.querySelector('#pool-readout').textContent === String(count), current)
-    if (r) {
-      const diff = dailyVise.jaws[r - 1].poolCount - current
-      assert.equal(await page.textContent('#pool-delta'), `−${diff} this round`)
+async function open(size, path = '', options = {}) {
+  const page = await (await browser.newContext({viewport: size, ...options})).newPage()
+  page.errors = []
+  page.on('pageerror', e => page.errors.push(e.message))
+  await page.goto(URL + path)
+  await page.waitForSelector('#start')
+  return page
+}
+async function guess(page, name) {
+  await page.fill('#answer', name)
+  await page.click('#go')
+}
+async function fits(page, label) {
+  const bad = await page.evaluate(() => {
+    const h = document.getElementById('app').clientHeight
+    const out = []
+    for (const id of ['answer', 'go', 'rules']) {
+      const r = document.getElementById(id).getBoundingClientRect()
+      if (r.left < -1 || r.right > innerWidth + 1 || r.bottom > h + 1) out.push(id)
     }
-    return page.locator('.jaw-left').evaluate(async jaw => {
-      await Promise.all(jaw.getAnimations().map(a => a.finished))
-      return jaw.offsetWidth
-    })
-  }
-  let lastWidth = await meter(0)
-
-  // Live autocomplete fills input safely without burning a life
-  const acQuery = dailyVise.jaws[0].survivors[0].name.slice(0, 3)
-  await page.fill('#answer-input', acQuery)
-  await page.waitForSelector('#ac-list:not([hidden]) .ac-item')
-  const hintBox = await page.locator('#hint-btn').boundingBox()
-  const giveupBox = await page.locator('#giveup-btn').boundingBox()
-  const inputBox = await page.locator('#answer-input').boundingBox()
-  const acBox = await page.locator('#ac-list').boundingBox()
-  assert.ok(acBox && inputBox && acBox.y + acBox.height <= inputBox.y + 4, 'Autocomplete tray should sit above input')
-  assert.ok(hintBox && acBox && acBox.y + acBox.height <= hintBox.y, 'Autocomplete tray must not overlap Hint button')
-  assert.ok(giveupBox && acBox && acBox.y + acBox.height <= giveupBox.y, 'Autocomplete tray must not overlap Give up button')
-  await page.screenshot({path: 'scratch/desktop-autocomplete.png'})
-  await page.locator('#ac-list .ac-item').first().click()
-  assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
-
-  // Highlighting a suggestion fills the field on Enter or Tab, never spending a guess.
-  for (const key of ['Enter', 'Tab']) {
-    await page.fill('#answer-input', 'a')
-    await page.keyboard.press('ArrowUp')
-    const selected = page.locator('.ac-item[aria-selected=true]')
-    assert.equal(await selected.getAttribute('id'), await page.getAttribute('#answer-input', 'aria-activedescendant'))
-    const name = await selected.locator('.ac-name > span:last-child').textContent()
-    await page.keyboard.press(key)
-    assert.equal(await page.inputValue('#answer-input'), name)
-    assert.equal(await page.getAttribute('#answer-input', 'aria-expanded'), 'false')
-    assert.equal(await page.getAttribute('#answer-input', 'aria-activedescendant'), null)
-  }
-  await page.fill('#answer-input', 'a')
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('Escape')
-  assert.equal(await page.inputValue('#answer-input'), 'a')
-  assert.ok(await page.locator('#ac-list').isHidden())
-
-  // Unknown string preserves text and costs 0 lives
-  await page.fill('#answer-input', 'zzqzx')
-  await page.click('#enter')
-  assert.equal(await page.inputValue('#answer-input'), 'zzqzx')
-  assert.match(await page.textContent('#feedback.warn'), /not recognized.*no life lost/i)
-  assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
-
-  // Observe the actual jaw animation, even if it completes between test steps.
-  await page.evaluate(() => {
-    window.jawTransitions = 0
-    document.querySelector('.jaw-left').addEventListener('transitionrun', e => {
-      if (e.propertyName === 'width') window.jawTransitions++
-    })
+    if (document.getElementById('gap').clientHeight < 84) out.push('gap')
+    if (document.documentElement.scrollWidth > innerWidth) out.push('sideways scroll')
+    return out
   })
+  assert.deepEqual(bad, [], `${label}: does not fit`)
+}
 
-  // Clear Round 1
+for (const size of [{width: 1440, height: 900}, {width: 390, height: 844}, {width: 390, height: 470}, {width: 320, height: 420}]) {
+  const label = `${size.width}x${size.height}`
+  const page = await open(size)
+  await page.click('#start')
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'answer', 'Start must focus the input')
+  await guess(page, 'zzqzx')
+  assert.equal(await page.locator('#lives .lost').count(), 0, 'Typos are free')
   const used = new Set()
-  const pickValid = rIdx => {
-    const pick = dailyVise.jaws[rIdx].survivors.find(x => !used.has(x.name))
-    assert.ok(pick, `Need unused survivor for R${rIdx + 1}`)
+  for (let i = 0; i < 6; i++) {
+    await page.waitForFunction(n => document.querySelectorAll('.rule').length === n && document.getElementById('num').textContent, i)
+    await page.waitForFunction(n => document.getElementById('num').textContent === n, String(vise.jaws[i].poolCount))
+    await page.waitForTimeout(700)
+    await fits(page, `${label} round ${i + 1}`)
+    // Spend answers the next rule would kill, so the last pool stays open.
+    const next = vise.jaws[i + 1]?.survivors || []
+    const free = vise.jaws[i].survivors.filter(s => !used.has(s.name))
+    const pick = free.find(s => !next.includes(s)) || free[0]
     used.add(pick.name)
-    return pick.name
+    await guess(page, pick.name)
   }
-  const ans1 = pickValid(0)
-  await page.fill('#answer-input', ans1)
-  await page.click('#enter')
-  await page.waitForSelector('#cleared-panel:not([hidden])')
-  assert.match(await page.textContent('#feedback.ok'), /accepted/i)
-  await page.screenshot({path: 'scratch/desktop-cleared.png'})
-  await page.click('#next-round-btn')
-
-  // Passive guide disappears on Round 2; filter plate #01 appears
-  assert.equal(await page.locator('#passive-guide').isHidden(), true)
-  assert.equal(await page.locator('#rules .rule-plate').count(), 1)
-
-  // Repeat costs 0 lives
-  await page.fill('#answer-input', ans1)
-  await page.click('#enter')
-  assert.match(await page.textContent('#feedback.warn'), /already used.*no life lost/i)
-  assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
-
-  // Rule violation costs 1 life (3 -> 2) & highlights failed plate
-  const r2Fail = dailyVise.jaws[0].survivors.find(
-    x => !used.has(x.name) && !dailyVise.jaws[1].rule.test(x),
-  )
-  await page.fill('#answer-input', r2Fail.name)
-  await page.click('#enter')
-  await page.waitForSelector('.rule-plate.fail')
-  assert.match(await page.textContent('#feedback.bad'), /Rule broken.*−1 life.*2 left/i)
-  assert.match(await page.locator('#lives').getAttribute('aria-label'), /2 lives/)
-  await page.screenshot({path: 'scratch/desktop-fail.png'})
-
-  // Clear Rounds 2..6
-  for (let r = 1; r < 6; r++) {
-    const width = await meter(r)
-    assert.ok(width > lastWidth, 'Jaws should close further in round ' + (r + 1))
-    lastWidth = width
-    const ans = pickValid(r)
-    await page.fill('#answer-input', ans)
-    await page.click('#enter')
-    if (r < 5) {
-      await page.waitForSelector('#cleared-panel:not([hidden])')
-      await page.click('#next-round-btn')
-    }
-  }
-
-  assert.equal(await page.evaluate(() => window.jawTransitions), 5)
-
-  // Results view shows instant summary + live share preview + breakdown + receipt
-  await page.waitForSelector('#results:not([hidden])')
-  await page.waitForTimeout(350)
-  assert.match(await page.textContent('#res-headline'), /6 \/ 6 Cleared/)
-  assert.match(await page.textContent('#share-preview'), /Cleared 6\/6/)
-  await page.screenshot({path: 'scratch/desktop-results-win.png'})
-
-  const share = await page.textContent('#share-preview')
-  const savedStats = () => page.evaluate(() => localStorage.getItem('vise:stats'))
-  const stats = await savedStats()
+  await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
+  assert.match(await page.textContent('#r-rank'), /diamond/i)
+  await page.waitForTimeout(700)
+  await page.screenshot({path: `scratch/won-${label}.png`})
   await page.reload()
-  await page.waitForSelector('#results:not([hidden])')
-  assert.equal(await page.textContent('#share-preview'), share)
-  assert.equal(await savedStats(), stats, 'Returning must not record a second play')
+  assert.equal(await view(page), 'results', 'A finished daily opens on its result')
+  assert.deepEqual(page.errors, [])
+  await page.context().close()
+}
+console.log('✓ Full winning runs fit and finish at four sizes')
 
-  // PNG download works
-  const dlPromise = page.waitForEvent('download')
-  await page.click('#png-btn')
-  await (await dlPromise).saveAs('scratch/vise-receipt.png')
-
-  // Duel link copies & opens straight into duel with rival bar
-  await page.click('#duel-btn')
-  const duelUrl = await page.evaluate(() => navigator.clipboard.readText())
-  assert.match(duelUrl, /#duel=2-/)
-  await page.goto('about:blank')
-  await page.goto(duelUrl)
-  await page.waitForSelector('#rival-bar:not([hidden])')
-  assert.match(await page.textContent('#rival-bar'), /6\/6/)
-
-  // Mid-session switch to Practice via #mode-btn + Hint + 3-strikes loss
-  await page.click('#mode-btn')
-  await page.waitForSelector('dialog[open]')
-  await page.locator('[data-cat="0"]').click() // World Countries
-  await page.waitForSelector('#answer-input')
-
-  // Clear R1 with France so R2 has a rule to violate
-  await page.fill('#answer-input', 'France')
-  await page.click('#enter')
-  await page.waitForSelector('#cleared-panel:not([hidden])')
-  await page.click('#next-round-btn')
-
-  // Use Hint (1 per run)
-  await page.click('#hint-btn')
-  await page.waitForSelector('#hint-banner:not([hidden])')
-  assert.match(await page.textContent('#hint-banner'), /Starts with/)
-  assert.equal(await page.locator('#hint-btn').isDisabled(), true)
-
-  // Lose all 3 lives by violating R2 rule three times
-  const r2RuleText = await page.textContent('.rule-plate .rule-label')
-  // Find 3 countries guaranteed to fail R2 by checking via module lookup
-  // Use current mode modal? Simpler: pick seed via duel code or read rule text against COUNTRIES
-  const failCandidates = COUNTRIES_FAIL(r2RuleText, dailyVise)
-  for (let k = 0; k < 3; k++) {
-    await page.fill('#answer-input', failCandidates[k])
-    await page.click('#enter')
-    await page.waitForTimeout(120)
+{
+  const page = await open({width: 390, height: 844}, '/#duel=3-0-ABC123-6-3-0-60000-MIA')
+  assert.match(await page.textContent('#pitch'), /MIA/)
+  await page.click('#start')
+  const v = createVise(0, 'ABC123')
+  const wrong = v.jaws[0].survivors.filter(s => !v.jaws[1].survivors.includes(s))
+  await guess(page, wrong[3].name)
+  await page.waitForFunction(n => document.getElementById('num').textContent === n, String(v.jaws[1].poolCount))
+  await page.click('#hint')
+  assert.match(await page.textContent('#hint'), /Starts with/)
+  for (let i = 0; i < 3; i++) {
+    await guess(page, wrong[i].name)
+    assert.equal(await page.locator('#lives .lost').count(), i + 1)
   }
-  await page.waitForSelector('#results:not([hidden])')
-  await page.waitForTimeout(300)
-  assert.match(await page.textContent('#res-headline'), /Stopped at Round 2/)
-  assert.equal(await page.locator('#saved-strip').isVisible(), true)
-  await page.screenshot({path: 'scratch/desktop-results-loss.png'})
-
-  // Give up 2-tap confirm flow
-  await page.click('#mode-btn')
-  await page.locator('[data-cat="4"]').click() // U.S. States
-  await page.waitForSelector('#giveup-btn')
-  await page.click('#giveup-btn')
-  assert.match(await page.textContent('#giveup-btn'), /Sure\?/)
-  await page.click('#giveup-btn')
-  await page.waitForSelector('#results:not([hidden])')
-  assert.match(await page.textContent('#bd-rounds'), /Gave up/)
-
-  // Daily lock returns straight to Daily results
-  await page.goto(URL)
-  await page.waitForSelector('#results:not([hidden])')
-  assert.match(await page.textContent('#res-headline'), /6 \/ 6 Cleared/)
-
-  assert.equal(await page.textContent('#share-preview'), share)
-  assert.deepEqual(errors, [])
-  console.log('✓ Desktop Playwright E2E passed (0 errors)')
-} finally {
-  await browser.close()
+  await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
+  assert.equal(await page.textContent('#r-rank'), 'Soot')
+  assert.match(await page.textContent('#r-duel'), /MIA is .* harder/)
+  assert.match(await page.textContent('#saved'), /Would have saved him/)
+  assert.deepEqual(page.errors, [])
+  await page.context().close()
 }
-
-function COUNTRIES_FAIL(ruleLabel) {
-  const cat = CATEGORIES[0]
-  const rule = cat.rules.find(r => r.label === ruleLabel)
-  assert.ok(rule, 'Could not find rule for label: ' + ruleLabel)
-  return cat.items.filter(x => x.name !== 'France' && !rule.test(x)).slice(0, 4).map(x => x.name)
+{
+  const page = await open({width: 390, height: 844}, '', {reducedMotion: 'reduce'})
+  await page.click('#start')
+  await guess(page, vise.jaws[0].survivors[0].name)
+  await page.waitForFunction(() => document.querySelectorAll('.rule').length === 1)
+  await page.click('#quit')
+  await page.click('#quit')
+  await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
+  assert.deepEqual(page.errors, [])
 }
+console.log('✓ Losing, challenges, hints, giving up and reduced motion verified')
+await browser.close()

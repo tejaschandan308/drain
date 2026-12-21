@@ -412,7 +412,7 @@ const countryRules = [
     id: 'borders-3', group: 'borders', kind: 'thematic',
     label: 'Borders 3+ countries', shortLabel: '3+ BORDERS',
     test: x => x.borders >= 3,
-    failReason: x => `${x.name} borders only ${x.borders} countr${x.borders === 1 ? 'y' : 'ies'}`,
+    failReason: x => x.borders ? `${x.name} borders only ${x.borders} countr${x.borders === 1 ? 'y' : 'ies'}` : `${x.name} has no land borders`,
   },
   {
     id: 'hemi-n', group: 'hemi', kind: 'thematic',
@@ -939,6 +939,10 @@ function hashSeed(str) {
     h = Math.imul(h ^ str.charCodeAt(i), 3432918353)
     h = (h << 13) | (h >>> 19)
   }
+  // Final mix, so neighbouring days don't produce related puzzles.
+  h = Math.imul(h ^ (h >>> 16), 2246822507)
+  h = Math.imul(h ^ (h >>> 13), 3266489909)
+  h ^= h >>> 16
   return (h >>> 0) || 1
 }
 
@@ -961,13 +965,15 @@ function shuffled(list, rng) {
   return arr
 }
 
+// Share of the pool a rule may keep, per round. The opener is deliberately loose:
+// a tight band there left some categories with one or two possible openers.
 const RATIO_BOUNDS = [
   null,
   null,
-  [0.30, 0.72], // Jaw 2
-  [0.30, 0.68], // Jaw 3
-  [0.28, 0.68], // Jaw 4
-  [0.25, 0.68], // Jaw 5
+  [0.18, 0.86],
+  [0.22, 0.8],
+  [0.22, 0.75],
+  [0.22, 0.75],
 ]
 
 function conflictsRule(rule, chosen) {
@@ -1003,6 +1009,22 @@ function conflictsRule(rule, chosen) {
   return false
 }
 
+// Every daily in a category opens on a different rule until all have had a turn.
+function openersFor(cat, seedStr) {
+  const [lo, hi] = RATIO_BOUNDS[2]
+  const day = seedStr.match(/^D(\d+)$/)
+  if (!day) return null
+  const usable = cat.rules.filter(r => {
+    const share = cat.items.filter(r.test).length / cat.items.length
+    return share >= lo && share <= hi
+  })
+  const turn = Math.floor((day[1] - 1) / CATEGORIES.length)
+  const cycle = Math.floor(turn / usable.length)
+  const order = shuffled(usable, mulberry32(hashSeed(`${cat.id}:openers:${cycle}`)))
+  const at = turn % usable.length
+  return [...order.slice(at), ...order.slice(0, at)]
+}
+
 export function createVise(categoryIdx, seed) {
   const cat = CATEGORIES[categoryIdx]
   if (!cat) throw new Error('Invalid category index: ' + categoryIdx)
@@ -1017,10 +1039,12 @@ export function createVise(categoryIdx, seed) {
     failReason: () => '',
   }
 
+  const openers = openersFor(cat, seedStr)
+
   for (let attempt = 0; attempt < 280; attempt++) {
     const rng = mulberry32(hashSeed(`${cat.id}:${seedStr}:${attempt}`))
-    const minThematic = attempt < 120 ? 3 : 2
-    const maxLexical = attempt < 120 ? 2 : 3
+    const minThematic = 2
+    const maxLexical = 3
     const relaxation = attempt > 170 ? 1 : 0
 
     function search(jawNum, pool, chosen, thematicCount, lexicalCount) {
@@ -1033,7 +1057,7 @@ export function createVise(categoryIdx, seed) {
           const next = pool.filter(r.test)
           if (next.length >= pool.length) return false
           if (next.length < cat.finalMin || next.length > cat.finalMax) return false
-          return next.some(item => item.fame === 1)
+          return next.filter(item => item.fame === 1).length >= 2
         })
         if (!candidates.length) return null
         const pick = candidates[0]
@@ -1054,12 +1078,15 @@ export function createVise(categoryIdx, seed) {
         return next.length < pool.length && next.length >= minCount && ratio >= lo && ratio <= hi
       })
 
-      // Prefer thematic rules earlier so rounds feel like trivia first
-      if (jawNum <= 4) {
-        poolRules = [
-          ...poolRules.filter(r => r.kind === 'thematic'),
-          ...poolRules.filter(r => r.kind === 'lexical'),
-        ]
+      if (jawNum === 2 && openers) {
+        // Hold on to today's opener for a while before moving to the next one.
+        const at = Math.floor(attempt / 30) % openers.length
+        poolRules = openers.slice(at, at + 1)
+      } else if (jawNum <= 4) {
+        // Lean towards real trivia early on without always starting there.
+        const early = poolRules.filter(r => r.kind === 'thematic')
+        const late = poolRules.filter(r => r.kind === 'lexical')
+        poolRules = rng() < 0.7 ? [...early, ...late] : poolRules
       }
 
       const limit = Math.min(poolRules.length, jawNum <= 3 ? 8 : 6)
@@ -1150,13 +1177,6 @@ export function evaluateGuess(raw, vise, jawIdx, matcher, usedMap) {
   return {status: 'ok', item, passedRules, failedRules: []}
 }
 
-export function outcomeBadge(cleared, livesLeft, hintsUsed = 0) {
-  if (cleared === 6 && livesLeft === 3 && hintsUsed === 0) return 'FLAWLESS'
-  if (cleared === 6 && livesLeft === 3) return 'CLEAN'
-  if (cleared === 6) return 'CLEARED'
-  return `ROUND ${cleared}/6`
-}
-
 export function sanitizeHandle(raw) {
   return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)
 }
@@ -1164,12 +1184,13 @@ export function sanitizeHandle(raw) {
 export function encodeDuel(run, offline = false) {
   const handle = sanitizeHandle(run.handle)
   const payload = [
-    2,
+    3,
     run.categoryIdx,
     run.seed,
     run.cleared,
     run.livesLeft ?? 0,
     run.hintsUsed ?? 0,
+    run.pressure ?? 0,
     ...(handle ? [handle] : []),
   ].join('-')
   return offline ? `VISE-${payload}` : `#duel=${payload}`
@@ -1177,7 +1198,7 @@ export function encodeDuel(run, offline = false) {
 
 export function decodeDuel(str) {
   const s = String(str || '').trim()
-  const m = s.match(/^(?:#duel=|VISE-)2-([0-5])-([A-Z0-9]{2,10})-([0-6])-([0-3])-([0-1])(?:-([A-Z0-9]{1,10}))?$/i)
+  const m = s.match(/^(?:#duel=|VISE-)3-([0-5])-([A-Z0-9]{2,10})-([0-6])-([0-3])-([0-1])-(\d{1,5})(?:-([A-Z0-9]{1,10}))?$/i)
   if (!m) return null
   return {
     categoryIdx: +m[1],
@@ -1185,30 +1206,19 @@ export function decodeDuel(str) {
     cleared: +m[3],
     livesLeft: +m[4],
     hintsUsed: +m[5],
-    handle: sanitizeHandle(m[6] || ''),
+    pressure: +m[6],
+    handle: sanitizeHandle(m[7] || ''),
   }
 }
 
+const HEAT = ['🟦', '🟪', '🟥', '🟧', '🟨', '💎']
 export function shareText(run, url) {
-  const header = run.daily
-    ? `THE VISE #${run.daily} · ${run.categoryTitle}`
-    : `THE VISE · ${run.categoryTitle}`
-  const hearts = '♥'.repeat(Math.max(0, run.livesLeft ?? 0)) + '♡'.repeat(Math.max(0, 3 - (run.livesLeft ?? 0)))
-  const status = run.won ? `Cleared 6/6` : `Stopped at ${Math.min(6, run.cleared + 1)}/6`
-  const hintNote = run.hintsUsed ? ` · ${run.hintsUsed} hint` : ''
-  const maxLog = Math.log(run.pools[0] || 100)
-  const bars = run.pools.map((count, i) => {
-    const rNum = i + 1
-    const filled = Math.max(1, Math.min(8, Math.round((Math.log(Math.max(1, count)) / maxLog) * 8)))
-    const bar = '▓'.repeat(filled) + '░'.repeat(8 - filled)
-    const num = String(count).padStart(3, ' ')
-    const mark = rNum <= run.cleared ? '✓' : rNum === run.cleared + 1 && !run.won ? '✗' : '·'
-    return `${num} ${bar} ${mark}`
-  })
+  const row = HEAT.map((h, i) => (i < run.cleared ? h : i === run.cleared ? '💥' : '⬛')).join('')
+  const rare = run.tiers.filter(t => t === 2).length
   return [
-    header,
-    `${status} · ${hearts} · ${run.badge}${hintNote}`,
-    ...bars,
+    `THE VISE ${run.daily ? '#' + run.daily : 'practice'} · ${run.categoryTitle}`,
+    `${row} ${run.rankName.toUpperCase()}`,
+    `${run.pressure.toLocaleString('en-US')} bar${rare ? ` · ${rare} rare` : ''}${run.hintsUsed ? ' · 1 hint' : ''}`,
     url,
   ].join('\n')
 }

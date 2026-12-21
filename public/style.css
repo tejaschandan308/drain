@@ -44,12 +44,19 @@ button { cursor: pointer; touch-action: manipulation; }
 #lives svg { width: 23px; fill: var(--bad); }
 #lives .lost { fill: none; stroke: #555a66; stroke-width: 2; }
 
-.rules { display: flex; flex-wrap: wrap; gap: 6px; }
-.rule { background: var(--plate); padding: 5px 10px 6px; font-weight: 700; font-size: 15px; line-height: 1.2; }
-.rule:last-child { flex: 1 0 100%; background: var(--heat); color: var(--cream); font-weight: 900; font-stretch: 100%; font-size: min(7.2vw, 34px); line-height: 1.05; padding: 9px 12px 11px; text-wrap: balance; }
-.hot .rule:last-child { color: var(--steel); }
-.rule.pass { outline: 2px solid #6fe0a0; outline-offset: -2px; }
-.rule.fail, .rule.fail:last-child, .hot .rule.fail:last-child { background: var(--cream); color: #c01f12; animation: nope .36s; }
+.rules { display: flex; flex-wrap: wrap; gap: 6px 7px; align-items: center; }
+.clause { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.clause:last-child { flex: 1 0 100%; }
+.and { font-weight: 900; font-size: 15px; line-height: 1; color: var(--yellow); }
+.clause:last-child .rule::after { right: -6px; }
+.clause:last-child .and { font-size: 19px; }
+.rule { position: relative; background: var(--c); color: var(--cream); padding: 5px 10px 6px; font-weight: 800; font-size: 15px; line-height: 1.2; }
+.rule.dark { color: var(--steel); }
+.clause:last-child .rule { flex: 1; min-width: 0; font-weight: 900; font-stretch: 100%; font-size: min(7vw, 34px); line-height: 1.05; padding: 9px 12px 11px; text-wrap: balance; }
+.rule.pass::after, .rule.fail::after { position: absolute; right: -10px; top: -9px; width: 17px; height: 17px; display: grid; place-items: center; font: 900 12px/1 system-ui, sans-serif; background: #46d486; color: var(--steel); content: '✓'; animation: tick .18s cubic-bezier(.2, 1.8, .4, 1); }
+.rule.fail::after { background: var(--bad); content: '✗'; }
+.clause .rule.fail { background: var(--cream); color: #c01f12; animation: nope .36s; }
+@keyframes tick { from { transform: scale(2.4); } }
 @keyframes nope { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
 
 .count { position: absolute; inset: 22px 0 auto; text-align: center; display: grid; justify-items: center; color: var(--cream); }
@@ -148,11 +155,12 @@ dialog p { margin-bottom: 8px; }
 #app.short .bar { height: 44px; }
 #app.short .noun { font-size: 17px; padding-bottom: 5px; }
 #app.short .rule { font-size: 13px; padding: 3px 7px 4px; }
-#app.short .rule:last-child { font-size: 21px; padding: 5px 9px 7px; }
-#app.short .rules { gap: 4px; }
+#app.short .and { font-size: 13px; }
+#app.short .clause:last-child .rule { font-size: 21px; padding: 5px 9px 7px; }
+#app.short .rules, #app.short .clause { gap: 4px 5px; }
 #app.short .aids { display: none; }
 #app.short .tray { height: 42px; }
 #app.short #bottom { padding: 2px 12px 8px; }
 #app.short .title { font-size: min(16vw, 80px); }
-@media (min-width: 900px) and (min-height: 700px) { .rule { font-size: 17px; } .rule:last-child { font-size: 38px; } }
+@media (min-width: 900px) and (min-height: 700px) { .rule { font-size: 17px; } .clause:last-child .rule { font-size: 38px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

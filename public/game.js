@@ -145,9 +145,9 @@ function begin({categoryIdx, seed, daily: day = null, duel = null}) {
   stage.reset()
   stage.setHeat(0, false)
   $('noun').textContent = vise.category.title
-  $('answer').placeholder = vise.category.baseLabel
   $('answer').value = ''
   $('num').textContent = items.length
+  $('count-label').textContent = fitLabel(0)
   $('hint').disabled = false
   $('hint').textContent = 'Hint'
   hideShout()
@@ -186,13 +186,21 @@ function paintLives() {
     `<svg viewBox="0 0 24 22" class="${i < game.lives ? '' : 'lost'}"><path d="M12 20 2 10V5l4-3h3l3 3 3-3h3l4 3v5z"/></svg>`).join('')
 }
 
+// Reads as one sentence: every rule joined by "and", newest one biggest.
 function paintRules() {
-  $('rules').replaceChildren(...game.vise.jaws.slice(1, game.idx + 1).map((j, i) => {
-    const node = el('div', {className: 'rule', textContent: j.rule.label})
-    node.dataset.i = i + 1
-    return node
+  const n = game.idx
+  $('rules').replaceChildren(...game.vise.jaws.slice(1, n + 1).map((j, i) => {
+    const rule = el('div', {className: 'rule', textContent: j.rule.label})
+    rule.dataset.i = i + 1
+    rule.style.setProperty('--c', HEAT[i + 1])
+    if (i + 1 >= 3) rule.classList.add('dark')
+    const clause = el('div', {className: 'clause'}, ...(i ? [el('span', {className: 'and', textContent: 'and'})] : []), rule)
+    return clause
   }))
+  const base = game.vise.category.baseLabel
+  $('answer').placeholder = n < 1 ? base : n === 1 ? 'Must fit the rule' : n === 2 ? 'Must fit both rules' : `Must fit all ${n} rules`
 }
+const fitLabel = n => (n < 1 ? 'answers fit' : n === 1 ? 'fit the rule' : n === 2 ? 'fit both rules' : `fit all ${n} rules`)
 
 function paintLength() {
   const on = game && hasLengthRule(game.vise, game.idx)
@@ -239,6 +247,7 @@ async function tighten() {
       const before = vise.jaws[idx - 1].poolCount
       const now = vise.jaws[idx].poolCount
       $('num').textContent = now
+      $('count-label').textContent = fitLabel(idx)
       $('count').classList.remove('hit')
       void $('count').offsetWidth
       $('count').classList.add('hit')
@@ -295,6 +304,13 @@ $('form').onsubmit = async e => {
   game.rounds.push({answer: res.item.name, tier, gain})
   paintRail()
   say('')
+  // Tick every rule off in turn, so it is plain that all of them counted.
+  for (const [i, p] of plates.entries()) {
+    p.classList.add('pass')
+    audio.stamp(i)
+    await pause(105)
+    if (game !== run) return
+  }
   shout(res.item, tier, gain)
   stage.cheer(tier)
   audio.tier(tier)

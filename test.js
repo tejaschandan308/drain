@@ -116,6 +116,20 @@ try {
   const meta = dailyMeta()
   const dailyVise = createVise(meta.categoryIdx, meta.seed)
 
+  const meter = async r => {
+    const current = dailyVise.jaws[r].poolCount
+    await page.waitForFunction(count => document.querySelector('#pool-readout').textContent === String(count), current)
+    if (r) {
+      const diff = dailyVise.jaws[r - 1].poolCount - current
+      assert.equal(await page.textContent('#pool-delta'), `−${diff} this round`)
+    }
+    return page.locator('.jaw-left').evaluate(async jaw => {
+      await Promise.all(jaw.getAnimations().map(a => a.finished))
+      return jaw.offsetWidth
+    })
+  }
+  let lastWidth = await meter(0)
+
   // Live autocomplete fills input safely without burning a life
   const acQuery = dailyVise.jaws[0].survivors[0].name.slice(0, 3)
   await page.fill('#answer-input', acQuery)
@@ -131,11 +145,38 @@ try {
   await page.locator('#ac-list .ac-item').first().click()
   assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
 
+  // Highlighting a suggestion fills the field on Enter or Tab, never spending a guess.
+  for (const key of ['Enter', 'Tab']) {
+    await page.fill('#answer-input', 'a')
+    await page.keyboard.press('ArrowUp')
+    const selected = page.locator('.ac-item[aria-selected=true]')
+    assert.equal(await selected.getAttribute('id'), await page.getAttribute('#answer-input', 'aria-activedescendant'))
+    const name = await selected.locator('.ac-name > span:last-child').textContent()
+    await page.keyboard.press(key)
+    assert.equal(await page.inputValue('#answer-input'), name)
+    assert.equal(await page.getAttribute('#answer-input', 'aria-expanded'), 'false')
+    assert.equal(await page.getAttribute('#answer-input', 'aria-activedescendant'), null)
+  }
+  await page.fill('#answer-input', 'a')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.inputValue('#answer-input'), 'a')
+  assert.ok(await page.locator('#ac-list').isHidden())
+
   // Unknown string preserves text and costs 0 lives
   await page.fill('#answer-input', 'zzqzx')
   await page.click('#enter')
   assert.equal(await page.inputValue('#answer-input'), 'zzqzx')
+  assert.match(await page.textContent('#feedback.warn'), /not recognized.*no life lost/i)
   assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
+
+  // Observe the actual jaw animation, even if it completes between test steps.
+  await page.evaluate(() => {
+    window.jawTransitions = 0
+    document.querySelector('.jaw-left').addEventListener('transitionrun', e => {
+      if (e.propertyName === 'width') window.jawTransitions++
+    })
+  })
 
   // Clear Round 1
   const used = new Set()
@@ -149,6 +190,7 @@ try {
   await page.fill('#answer-input', ans1)
   await page.click('#enter')
   await page.waitForSelector('#cleared-panel:not([hidden])')
+  assert.match(await page.textContent('#feedback.ok'), /accepted/i)
   await page.screenshot({path: 'scratch/desktop-cleared.png'})
   await page.click('#next-round-btn')
 
@@ -159,7 +201,7 @@ try {
   // Repeat costs 0 lives
   await page.fill('#answer-input', ans1)
   await page.click('#enter')
-  assert.match(await page.textContent('#feedback'), /already used/i)
+  assert.match(await page.textContent('#feedback.warn'), /already used.*no life lost/i)
   assert.match(await page.locator('#lives').getAttribute('aria-label'), /3 lives/)
 
   // Rule violation costs 1 life (3 -> 2) & highlights failed plate
@@ -169,11 +211,15 @@ try {
   await page.fill('#answer-input', r2Fail.name)
   await page.click('#enter')
   await page.waitForSelector('.rule-plate.fail')
+  assert.match(await page.textContent('#feedback.bad'), /Rule broken.*−1 life.*2 left/i)
   assert.match(await page.locator('#lives').getAttribute('aria-label'), /2 lives/)
   await page.screenshot({path: 'scratch/desktop-fail.png'})
 
   // Clear Rounds 2..6
   for (let r = 1; r < 6; r++) {
+    const width = await meter(r)
+    assert.ok(width > lastWidth, 'Jaws should close further in round ' + (r + 1))
+    lastWidth = width
     const ans = pickValid(r)
     await page.fill('#answer-input', ans)
     await page.click('#enter')
@@ -183,12 +229,22 @@ try {
     }
   }
 
+  assert.equal(await page.evaluate(() => window.jawTransitions), 5)
+
   // Results view shows instant summary + live share preview + breakdown + receipt
   await page.waitForSelector('#results:not([hidden])')
   await page.waitForTimeout(350)
   assert.match(await page.textContent('#res-headline'), /6 \/ 6 Cleared/)
   assert.match(await page.textContent('#share-preview'), /Cleared 6\/6/)
   await page.screenshot({path: 'scratch/desktop-results-win.png'})
+
+  const share = await page.textContent('#share-preview')
+  const savedStats = () => page.evaluate(() => localStorage.getItem('vise:stats'))
+  const stats = await savedStats()
+  await page.reload()
+  await page.waitForSelector('#results:not([hidden])')
+  assert.equal(await page.textContent('#share-preview'), share)
+  assert.equal(await savedStats(), stats, 'Returning must not record a second play')
 
   // PNG download works
   const dlPromise = page.waitForEvent('download')
@@ -253,6 +309,7 @@ try {
   await page.waitForSelector('#results:not([hidden])')
   assert.match(await page.textContent('#res-headline'), /6 \/ 6 Cleared/)
 
+  assert.equal(await page.textContent('#share-preview'), share)
   assert.deepEqual(errors, [])
   console.log('✓ Desktop Playwright E2E passed (0 errors)')
 } finally {

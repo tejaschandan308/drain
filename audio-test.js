@@ -42,6 +42,17 @@ try {
   await page.waitForSelector('#answer-input')
   await page.evaluate(() => (window.cues = []))
 
+  // A fresh player can submit without sound. Enable audio explicitly and reload.
+  assert.equal(await page.getAttribute('#sound', 'aria-label'), 'Unmute audio')
+  await page.fill('#answer-input', 'zzqzx')
+  await page.click('#enter')
+  assert.deepEqual(await page.evaluate(() => window.cues), [])
+  await page.click('#sound')
+  await page.reload()
+  await page.waitForSelector('#answer-input')
+  assert.equal(await page.getAttribute('#sound', 'aria-label'), 'Mute audio')
+  await page.evaluate(() => (window.cues = []))
+
   // Typing should remain completely silent
   await page.keyboard.type('Test')
   await page.waitForTimeout(300)
@@ -61,8 +72,12 @@ try {
   const cuesAfterHit = await page.evaluate(() => window.cues)
   assert.ok(cuesAfterHit.length >= 2, 'Expected stamp + clear cues, got ' + cuesAfterHit)
 
+  await page.click('#sound')
+  await page.reload()
+  await page.waitForSelector('#answer-input')
+  assert.equal(await page.getAttribute('#sound', 'aria-label'), 'Unmute audio')
   assert.deepEqual(errors, [])
-  console.log('✓ Runtime audio test passed (silent typing, unknown, stamp, clear)')
+  console.log('✓ Runtime audio test passed (opt-in, persistence, silent typing, unknown, stamp, clear)')
 } finally {
   await browser.close()
 }

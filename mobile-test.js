@@ -18,7 +18,7 @@ try {
   p.on('pageerror', e => errors.push(e.message))
   const shot = async n => p.screenshot({path: `scratch/${n}.png`, timeout: 8000})
 
-  await p.goto('http://localhost:3000')
+  await p.goto(process.env.VISE_URL || 'http://localhost:3000')
   await p.evaluate(() => localStorage.clear())
   await p.reload()
   await p.waitForSelector('#answer-input')
@@ -41,7 +41,7 @@ try {
     await p.waitForSelector('#cleared-panel:not([hidden])')
     await p.tap('#next-round-btn')
   }
-  await p.waitForTimeout(220)
+  await p.waitForTimeout(500)
   await shot('mobile-round4')
 
   // Simulate mobile keyboard open (390x373): verify zero scroll jump, upward autocomplete, unclipped Guess & Give up
@@ -63,8 +63,51 @@ try {
 
   // Tap autocomplete item then clear Round 4..6
   await p.locator('#ac-list .ac-item').first().tap()
+  assert.equal(await p.getAttribute('#answer-input', 'aria-expanded'), 'false')
+  assert.equal(await p.getAttribute('#answer-input', 'autocorrect'), 'on')
   await p.setViewportSize({width: 390, height: 844})
+  await p.emulateMedia({reducedMotion: 'reduce'})
+
+  const assertFits = async (width, height) => {
+    await p.setViewportSize({width, height})
+    await p.waitForFunction(h => document.body.offsetHeight === h, height)
+    const clipped = await p.evaluate(() => {
+      const box = sel => document.querySelector(sel).getBoundingClientRect()
+      const rules = box('.rules-scroll')
+      const suggestions = box('#ac-list')
+      const out = []
+      for (const el of document.querySelectorAll('.rule-label, #round-rail, #lives, #hint-banner, #ac-list, #answer-input, #enter, #giveup-btn')) {
+        const b = el.getBoundingClientRect()
+        if (!b.height || b.top < 0 || b.bottom > visualViewport.height || b.left < 0 || b.right > visualViewport.width) {
+          out.push(el.id || el.textContent)
+        }
+        if (el.matches('.rule-label') && (b.top < rules.top || b.bottom > Math.min(rules.bottom, suggestions.top))) {
+          out.push(el.textContent)
+        }
+      }
+      return out
+    })
+    assert.deepEqual(clipped, [], `Clipped at ${width}×${height}`)
+  }
+
   for (let r = 3; r < 6; r++) {
+    if (r > 3) {
+      assert.equal(await p.textContent('#pool-readout'), String(v.jaws[r].poolCount))
+      assert.equal(await p.evaluate(() => document.getAnimations().length), 0)
+    }
+    if (r === 5) {
+      await p.tap('#hint-btn')
+      await p.fill('#answer-input', 'a')
+      await p.keyboard.press('ArrowUp')
+      await assertFits(390, 373)
+      await shot('mobile-round6-suggestions')
+      await assertFits(320, 340)
+      await p.keyboard.press('Escape')
+      await p.fill('#answer-input', 'zzqzx')
+      await p.keyboard.press('Enter')
+      assert.match(await p.textContent('#feedback'), /no life lost/i)
+      assert.equal(await p.evaluate(() => document.getAnimations().length), 0)
+    }
     const pick = v.jaws[r].survivors.find(x => !used.has(x.name))
     used.add(pick.name)
     await p.fill('#answer-input', pick.name)
@@ -76,6 +119,7 @@ try {
   }
 
   await p.waitForSelector('#results:not([hidden])')
+  await p.setViewportSize({width: 390, height: 844})
   await p.waitForTimeout(350)
   await shot('mobile-results')
 

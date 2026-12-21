@@ -66,7 +66,7 @@ document.fonts.ready.then(layout)
 const ios =
   /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-let muted = read('muted', false)
+let muted = read('muted', true)
 let mediaMode = read('mediaMode', ios && !navigator.audioSession)
 let autocompleteOn = read('autocomplete', true)
 audio.useMedia(mediaMode)
@@ -101,9 +101,9 @@ document.addEventListener('pointerdown', enableOnInteraction)
 document.addEventListener('touchend', enableOnInteraction, {passive: true})
 document.addEventListener('click', enableOnInteraction)
 
-const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const animate = (el, frames, ms) => {
-  if (!reduced && el) el.animate(frames, {duration: ms, easing: 'ease-out'})
+  if (!reduced.matches && el) el.animate(frames, {duration: ms, easing: 'ease-out'})
 }
 const focusInput = () => {
   const el = $('#answer-input')
@@ -131,7 +131,7 @@ let roundRecords = []
 let usedMap = new Map()
 let acResults = []
 let acSelected = -1
-let lastDisplayedPool = 0
+let flashTimer = null
 let odometerRaf = 0
 let clearedGuardAt = 0
 let giveUpConfirmTimer = null
@@ -192,43 +192,44 @@ function setFeedback(text, kind = '') {
   el.className = 'feedback' + (kind ? ' ' + kind : '')
 }
 
-function setJawClamp(poolCount, totalCount) {
-  const ratio = Math.log(Math.max(1, poolCount)) / Math.log(Math.max(2, totalCount))
-  const pct = Math.max(4, Math.min(27, Math.round(4 + (1 - ratio) * 23)))
+// Use the same rule-only counts as the receipt. Never pass names to the meter.
+function renderClamp(idx) {
+  const {jaws, category} = activeVise
+  const count = jaws[idx].poolCount
+  const previous = idx ? jaws[idx - 1].poolCount : count
+  const lost = previous - count
   const chamber = $('#chamber')
-  chamber.style.setProperty('--jaw-base', pct + '%')
-  chamber.classList.remove('crushed', 'recoil')
+  // Each new rule moves the jaws even when the last two pools differ by one.
+  const travel = 0.6 * idx / (jaws.length - 1) + 0.4 * (1 - count / jaws[0].poolCount)
+  chamber.classList.remove('crushed', 'recoil', 'slam')
+  chamber.style.setProperty('--travel', travel.toFixed(4))
+  $('#pool-noun').textContent = category.title
+  $('#pool-delta').textContent = idx ? `−${lost} this round` : 'Round 1 of 6'
+  $('#pool-summary').textContent = `${category.title}, round ${idx + 1} of 6. ${count} fit.` +
+    (idx ? ` ${lost} fewer. New rule: ${jaws[idx].rule.label}.` : '')
+  const el = $('#pool-readout')
+  el.textContent = count
+  if (!idx) return
+  audio.clamp(idx)
+  if (!reduced.matches) void chamber.offsetWidth // Restart the delta animation for each rule.
+  chamber.classList.add('slam')
+  if (reduced.matches) return
+  const start = performance.now()
+  const step = now => {
+    const p = Math.max(0, Math.min(1, (now - start) / 420))
+    el.textContent = count + Math.round(lost * (1 - p) ** 2)
+    if (p < 1) odometerRaf = requestAnimationFrame(step)
+  }
+  step(start)
 }
 
-function animatePoolCount(from, to) {
+reduced.addEventListener('change', () => {
+  if (!reduced.matches) return
   cancelAnimationFrame(odometerRaf)
-  const el = $('#pool-readout')
-  if (reduced || from === to || !from) {
-    el.textContent = to
-    lastDisplayedPool = to
-    return
-  }
-  const duration = 300
-  const start = performance.now()
-  let lastTickStep = -1
-  const step = now => {
-    const p = Math.min(1, (now - start) / duration)
-    const eased = 1 - (1 - p) ** 3
-    el.textContent = Math.round(from + (to - from) * eased)
-    const tickStep = Math.floor(p * 4)
-    if (tickStep > lastTickStep && p < 1) {
-      lastTickStep = tickStep
-      audio.tick()
-    }
-    if (p < 1) {
-      odometerRaf = requestAnimationFrame(step)
-    } else {
-      el.textContent = to
-      lastDisplayedPool = to
-    }
-  }
-  odometerRaf = requestAnimationFrame(step)
-}
+  if (activeVise) $('#pool-readout').textContent = activeVise.jaws[roundIdx].poolCount
+  for (const animation of document.getAnimations()) animation.cancel()
+  ticketEl.style.transform = ''
+})
 
 const HEART_ALIVE = `<svg class="heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.3s-7.4-4.7-9.6-9.1C.8 9 2.3 4.8 6.4 4.1c2.1-.4 4 .6 5.6 2.5 1.6-1.9 3.5-2.9 5.6-2.5 4.1.7 5.6 4.9 4 8.1-2.2 4.4-9.6 9.1-9.6 9.1z" fill="#FF4D5A" stroke="#C9293A" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.8 7.5c.8-1 2-1.4 3.1-1.1" fill="none" stroke="#FFC4C9" stroke-width="1.8" stroke-linecap="round"/></svg>`
 const HEART_LOST = `<svg class="heart-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.3s-7.4-4.7-9.6-9.1C.8 9 2.3 4.8 6.4 4.1c2.1-.4 4 .6 5.6 2.5 1.6-1.9 3.5-2.9 5.6-2.5 4.1.7 5.6 4.9 4 8.1-2.2 4.4-9.6 9.1-9.6 9.1z" fill="#FFF0F2" stroke="#F08A95" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 6.8l-1.5 3.6 2.4 2.2-1.6 3.9" fill="none" stroke="#E06371" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`
@@ -249,6 +250,7 @@ function renderLives(popIndex = -1) {
 function renderRoundRail() {
   const rail = $('#round-rail')
   rail.replaceChildren()
+  rail.setAttribute('aria-label', `Round ${roundIdx + 1} of 6`)
   for (let i = 0; i < 6; i++) {
     const pip = document.createElement('div')
     pip.className = 'round-pip'
@@ -422,6 +424,8 @@ function closeAutocomplete() {
   const list = $('#ac-list')
   list.hidden = true
   list.replaceChildren()
+  $('#answer-input').setAttribute('aria-expanded', 'false')
+  $('#answer-input').removeAttribute('aria-activedescendant')
 }
 
 function escapeHtml(s) {
@@ -433,7 +437,7 @@ function renderAutocomplete(query) {
     closeAutocomplete()
     return
   }
-  acResults = activeAutocomplete(query, 6)
+  acResults = activeAutocomplete(query.trim(), 6)
   acSelected = -1
   const list = $('#ac-list')
   if (!acResults.length) {
@@ -446,6 +450,9 @@ function renderAutocomplete(query) {
     btn.type = 'button'
     btn.className = 'ac-item' + (usedMap.has(hit.item.name) ? ' used' : '')
     btn.setAttribute('role', 'option')
+    btn.id = 'suggestion-' + i
+    btn.tabIndex = -1
+    btn.setAttribute('aria-selected', 'false')
     btn.dataset.idx = i
 
     let nameHtml = escapeHtml(hit.item.name)
@@ -468,6 +475,9 @@ function renderAutocomplete(query) {
     list.append(btn)
   })
   list.hidden = false
+  list.scrollLeft = 0
+  $('#answer-input').setAttribute('aria-expanded', 'true')
+  $('#answer-input').removeAttribute('aria-activedescendant')
 }
 
 function selectAutocompleteItem(idx) {
@@ -483,7 +493,13 @@ function selectAutocompleteItem(idx) {
 
 function highlightAcRow() {
   document.querySelectorAll('#ac-list .ac-item').forEach((el, i) => {
-    el.classList.toggle('selected', i === acSelected)
+    const selected = i === acSelected
+    el.classList.toggle('selected', selected)
+    el.setAttribute('aria-selected', String(selected))
+    if (selected) {
+      $('#answer-input').setAttribute('aria-activedescendant', el.id)
+      el.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'})
+    }
   })
 }
 
@@ -512,13 +528,11 @@ function startGame({categoryIdx, seed, dailyRun = false, duel = null}) {
   roundHintText = ''
   roundRecords = []
   usedMap = new Map()
-  lastDisplayedPool = 0
   currentRun = null
 
   audio.prepareRound()
   updateModeButton()
   $('#answer-input').placeholder = activeVise.category.placeholder
-  $('#pool-noun').textContent = `${activeVise.category.plural.toUpperCase()} LEFT`
   updateStreakFoot()
   showView('play')
   openRound(0)
@@ -532,25 +546,13 @@ function openRound(idx) {
   roundHintText = ''
   state = 'live'
 
-  const jaw = activeVise.jaws[roundIdx]
-  const chamber = $('#chamber')
   $('#dock').hidden = false
   $('#cleared-panel').hidden = true
   $('#answer-input').disabled = false
   $('#answer-input').value = ''
   $('#enter').disabled = false
-  $('#round-sub').textContent = `${activeVise.category.title} · Round ${roundIdx + 1} of 6`
-  setJawClamp(jaw.poolCount, activeVise.jaws[0].poolCount)
-  if (idx === 0) {
-    $('#pool-readout').textContent = jaw.poolCount
-    lastDisplayedPool = jaw.poolCount
-  } else {
-    animatePoolCount(lastDisplayedPool, jaw.poolCount)
-    chamber.classList.remove('slam')
-    void chamber.offsetWidth
-    chamber.classList.add('slam')
-    audio.clamp(roundIdx)
-  }
+  renderClamp(idx)
+  flashWell()
   renderLives()
   renderRoundRail()
   updateRivalBar()
@@ -558,8 +560,8 @@ function openRound(idx) {
   renderUsedStrip()
   updateLenBadge()
   updateHintUI()
-  setFeedback(roundIdx === 0 ? 'Type or pick from the list' : 'New rule added — pick an answer that fits all rules')
-  if (!isCoarse()) focusInput()
+  setFeedback(roundIdx === 0 ? 'Type or pick from the list' : 'Match all rules · No repeats')
+  if (idx > 0 || !isCoarse()) focusInput()
 }
 
 $('#answer-input').onfocus = () => {
@@ -571,14 +573,19 @@ $('#answer-input').onfocus = () => {
   })
 }
 
-$('#answer-input').oninput = () => {
+$('#answer-input').oninput = e => {
   audio.unlock({prime: false})
   updateLenBadge()
-  renderAutocomplete($('#answer-input').value)
+  if (e.isComposing) return closeAutocomplete()
+  if ($('#feedback').matches('.bad, .warn')) {
+    clearPlateFeedback()
+    setFeedback('Type or pick from the list')
+  }
+  renderAutocomplete(e.target.value)
 }
 
 $('#answer-input').onkeydown = e => {
-  if ($('#ac-list').hidden || !acResults.length) return
+  if (e.isComposing || e.keyCode === 229 || $('#ac-list').hidden || !acResults.length) return
   if (e.key === 'ArrowDown') {
     e.preventDefault()
     acSelected = (acSelected + 1) % acResults.length
@@ -590,7 +597,7 @@ $('#answer-input').onkeydown = e => {
   } else if (e.key === 'Escape') {
     e.preventDefault()
     closeAutocomplete()
-  } else if (e.key === 'Enter' && acSelected >= 0) {
+  } else if ((e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) && acSelected >= 0) {
     e.preventDefault()
     selectAutocompleteItem(acSelected)
   }
@@ -602,10 +609,11 @@ document.addEventListener('click', e => {
 
 function flashWell(kind) {
   const well = $('.well')
-  well.classList.remove('flash-bad', 'flash-warn')
-  void well.offsetWidth
-  well.classList.add(kind === 'warn' ? 'flash-warn' : 'flash-bad')
-  setTimeout(() => well.classList.remove('flash-bad', 'flash-warn'), 400)
+  clearTimeout(flashTimer)
+  well.classList.remove('flash-bad', 'flash-warn', 'flash-ok')
+  if (!kind) return
+  well.classList.add('flash-' + kind)
+  flashTimer = setTimeout(() => well.classList.remove('flash-' + kind), 440)
 }
 
 function clearPlateFeedback() {
@@ -638,9 +646,9 @@ $('#guess-form').onsubmit = e => {
   // Unknown string -> never costs a life, preserves text!
   if (res.status === 'unknown') {
     audio.unknown()
-    flashWell('bad')
-    animate($('#guess-form'), [0, -6, 5, -3, 0].map(x => ({transform: `translateX(${x}px)`})), 220)
-    setFeedback(`"${raw.slice(0, 24)}" isn't in this list — 0 lives lost`, 'bad')
+    flashWell('warn')
+    animate($('.well'), [{transform: 'translateY(0)'}, {transform: 'translateY(-4px)'}, {transform: 'translateY(0)'}], 200)
+    setFeedback('Not recognized · Check spelling · No life lost', 'warn')
     input.focus({preventScroll: true})
     input.select()
     return
@@ -648,11 +656,12 @@ $('#guess-form').onsubmit = e => {
 
   // Repeat -> never costs a life!
   if (res.status === 'repeat') {
-    audio.reject()
+    audio.unknown()
     flashWell('warn')
+    animate($('.search-ico'), [{transform: 'rotate(-180deg)'}, {transform: 'rotate(0)'}], 300)
     input.value = ''
     updateLenBadge()
-    setFeedback(`${res.item.name} was already used in Round ${res.usedOnJaw} — 0 lives lost`, 'warn')
+    setFeedback(`Already used in round ${res.usedOnJaw} · No life lost`, 'warn')
     focusInput()
     return
   }
@@ -685,8 +694,8 @@ $('#guess-form').onsubmit = e => {
     if (livesLeft <= 0) {
       audio.crush()
       $('#chamber').classList.add('crushed')
-      $('#round-sub').textContent = 'Out of lives'
-      setFeedback(`${res.item.name} broke a rule — out of lives!`, 'bad')
+      $('#pool-delta').textContent = 'Out of lives'
+      setFeedback('Rule broken · −1 life · Out of lives!', 'bad')
       animate($('#alarm'), [{opacity: 0.85}, {opacity: 0.15}, {opacity: 0.5}, {opacity: 0}], 560)
       input.disabled = true
       $('#enter').disabled = true
@@ -704,11 +713,8 @@ $('#guess-form').onsubmit = e => {
 
     audio.reject()
     animate($('#alarm'), [{opacity: 0.45}, {opacity: 0}], 240)
-    const first = res.failedRules[0]
-    setFeedback(
-      `${res.failedRules.length > 1 ? `${res.item.name} broke ${res.failedRules.length} rules` : first.reason} · ${livesLeft} ${livesLeft === 1 ? 'life' : 'lives'} left`,
-      'bad',
-    )
+    const broken = res.failedRules.length
+    setFeedback(`${broken === 1 ? 'Rule broken' : broken + ' rules broken'} · −1 life · ${livesLeft} left`, 'bad')
     plateClearTimer = setTimeout(() => {
       if (state === 'live') clearPlateFeedback()
     }, 3400)
@@ -723,10 +729,11 @@ $('#guess-form').onsubmit = e => {
   input.disabled = true
   $('#enter').disabled = true
   updateLenBadge()
-  setFeedback(`${res.item.name} fits!`, 'ok')
+  flashWell('ok')
+  setFeedback(roundIdx ? '✓ Fits every rule!' : '✓ Answer accepted!', 'ok')
 
   const plates = [...document.querySelectorAll('.rule-plate')]
-  const stepMs = reduced ? 0 : 100
+  const stepMs = reduced.matches ? 0 : 100
   if (plates.length === 0) {
     audio.stamp(0)
   } else {
@@ -742,7 +749,7 @@ $('#guess-form').onsubmit = e => {
     })
   }
 
-  const doneDelay = Math.max(1, plates.length) * stepMs + (reduced ? 50 : 180)
+  const doneDelay = Math.max(1, plates.length) * stepMs + (reduced.matches ? 50 : 180)
   const finishTimer = setTimeout(() => {
     usedMap.set(res.item.name, roundIdx + 1)
     roundRecords.push({
@@ -1001,7 +1008,7 @@ function renderBreakdown(run) {
 
 // Keyboard shortcuts
 document.addEventListener('keydown', e => {
-  if ($('#modal').open) return
+  if ($('#modal').open || e.isComposing || e.keyCode === 229) return
   if (state === 'cleared' && e.key === 'Enter' && !e.repeat && performance.now() >= clearedGuardAt) {
     e.preventDefault()
     openRound(roundIdx + 1)
@@ -1116,7 +1123,7 @@ ticketEl.onpointerdown = e => {
   dragX = e.clientX
 }
 ticketEl.onpointermove = e => {
-  if (dragX === null || !e.isPrimary) return
+  if (reduced.matches || dragX === null || !e.isPrimary) return
   const d = e.clientX - dragX
   ticketEl.style.transform = `translateX(${d * 0.52}px) rotate(${d / 18}deg)`
 }
@@ -1225,6 +1232,8 @@ $('#help').onclick = () => {
     <p>Each round adds <strong>one tighter rule</strong> onto the category. Pick or type an answer that satisfies <strong>all active rules</strong>.</p>
     <p><strong>No timer, no stress:</strong> unrecognized typos and repeats cost <strong>0 lives</strong>. Only a real item that breaks a rule costs a life (♥).</p>
     <p><strong>No repeats:</strong> once you use an answer, it's locked out for the rest of the run. Stuck? Use your <strong>1 Hint</strong> or tap <strong>Give up</strong>.</p>
+    <p>The count shows how many entries fit the rules, including any you’ve used. The change shows how many the newest rule removed.</p>
+    <p>Suggestions cover the whole category. Use ↑ or ↓ to highlight one, Enter or Tab to fill it, then Enter to guess. Esc closes suggestions.</p>
     <p><strong>${cat.title}:</strong> ${cat.scope}</p>
     ${offline ? '<button id="offline-code" class="option"><span>Enter duel code</span><small>OFFLINE</small></button>' : ''}
     <button id="help-ok" class="btn primary wide">Back to game</button>`)

@@ -22,7 +22,7 @@
   </button>
   <button id="mode-btn" class="mode-btn daily" aria-haspopup="dialog" aria-label="Switch mode or category">Daily #1 ▾</button>
   <nav>
-    <button id="sound" aria-label="Mute audio" title="Toggle sound"></button>
+    <button id="sound" aria-label="Unmute audio" title="Toggle sound"></button>
     <button id="stats" aria-label="Stats and settings" title="Stats and settings" data-icon="stats"></button>
     <button id="help" aria-label="How to play" title="How to play" data-icon="help"></button>
   </nav>
@@ -37,19 +37,20 @@
     </div>
 
     <div class="play-top">
-      <div class="round-rail" id="round-rail" aria-label="Round progress"></div>
-      <div class="lives" id="lives" aria-label="3 lives remaining"></div>
+      <div class="round-rail" id="round-rail" role="img" aria-label="Round progress"></div>
+      <div class="lives" id="lives" role="img" aria-label="3 lives remaining"></div>
     </div>
 
-    <div id="chamber" class="chamber" style="--jaw-base: 6%">
+    <div id="chamber" class="chamber" role="group" aria-label="Rule fit count">
       <div class="rail-track" aria-hidden="true"></div>
       <div class="ruler-ticks" aria-hidden="true"></div>
       <div class="jaw jaw-left" aria-hidden="true"><span class="jaw-arrow">→</span></div>
-      <div class="chamber-core">
-        <div id="pool-readout" class="pool-num">197</div>
-        <div id="pool-noun" class="pool-noun">COUNTRIES LEFT</div>
-        <div id="round-sub" class="round-sub">World Countries · Round 1 of 6</div>
+      <div class="chamber-core" aria-hidden="true">
+        <div id="pool-noun" class="pool-noun"></div>
+        <div class="pool-line"><span id="pool-readout" class="pool-num"></span> fit</div>
+        <div id="pool-delta" class="pool-delta"></div>
       </div>
+      <span id="pool-summary" class="sr-only" role="status" aria-atomic="true"></span>
       <div class="jaw jaw-right" aria-hidden="true"><span class="jaw-arrow">←</span></div>
     </div>
 
@@ -61,11 +62,13 @@
     </div>
 
     <div id="dock" class="dock">
-      <div id="feedback" class="feedback" role="status">Type or pick from the list</div>
       <div id="hint-banner" class="hint-banner" hidden></div>
 
       <div class="input-wrap">
-        <div id="ac-list" class="ac-list" role="listbox" aria-label="Suggestions" hidden></div>
+        <div class="input-status">
+          <div id="feedback" class="feedback" role="status" aria-atomic="true"></div>
+          <div id="ac-list" class="ac-list" role="listbox" aria-label="Category suggestions" hidden></div>
+        </div>
         <form id="guess-form" autocomplete="off">
           <div class="well">
             <span class="search-ico" aria-hidden="true">
@@ -73,14 +76,16 @@
             </span>
             <input
               id="answer-input"
+              role="combobox"
+              aria-expanded="false"
               aria-label="Your guess"
               aria-autocomplete="list"
               aria-controls="ac-list"
               placeholder="Search countries…"
               autocomplete="off"
-              autocapitalize="off"
-              autocorrect="off"
-              spellcheck="false"
+              autocapitalize="words"
+              autocorrect="on"
+              spellcheck="true"
               enterkeyhint="go"
               maxlength="90"
             >

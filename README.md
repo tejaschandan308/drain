@@ -20,7 +20,7 @@ Anton, Space Grotesk and IBM Plex Mono are bundled with their licenses under pub
 
 ## Mechanical edition
 
-The split-flap clock and fifteen lamps are HTML and CSS driven by the same timer. The speaker toggles synthesized Web Audio. The first tap or keystroke starts the sound engine. Muting persists across runs.
+The split-flap clock and fifteen lamps are HTML and CSS driven by the same timer. The speaker toggles synthesized Web Audio. The first tap or keystroke primes playback with one quiet mechanical click. Muting persists across runs.
 
 A finished run prints a ticket showing actual tank history. Drag sideways to share or use Share ticket. Flip ticket reveals the private answer list. The printer on the idle screen opens the last 50 tickets stored in the browser. Save PNG always exports the spoiler-free face. On an HTTPS deployment, the QR encodes a duel URL. Anyone opening the URL needs access to that deployment.
 
@@ -30,8 +30,10 @@ Run `node mobile-test.js` with the server running to test touch input, audio lev
 
 ## Sound check
 
-Before a run, tap the speaker to compare Full mix (Web Audio) and Media audio (synthesized WAV cues played through a native media element). Each test plays three notes, unmutes the game and saves the chosen output on this device. During a run, the speaker directly toggles mute. On iOS, DRAIN requests a media playback session where available. The fallback plays one effect at a time without continuous background audio.
+Before a run, tap the speaker to compare Full mix (Web Audio) and Media audio (synthesized WAV cues played through a native media element). Each test plays three notes, unmutes the game and saves the chosen output on this device. During a run, the speaker directly toggles mute. On iOS, DRAIN requests a media playback session where available. Both modes play the same synthesized samples with one foreground cue at a time. A correct answer plays a fixed D–A interval. A save below two seconds adds a higher D. Typing is silent and the clock pulses only for the final five seconds.
 
 ## Deployment
 
 Import the repository into Vercel using the repository root. The project config runs `npm run build` and serves only `public/`. Use feature branches for preview builds and main for production. No API keys or database are needed.
+
+Run `node audio-test.js` to check the sound envelopes, event sequence and quiet typing. Set DRAIN_URL to run it against a deployed version.

@@ -22,7 +22,7 @@ const challenge=location.hash.match(/^#duel=([0-3])-(\d{1,3})-(\d{1,5})$/)
 let target=challenge&&{score:+challenge[2],time:+challenge[3]/10}
 let index=challenge?+challenge[1]:today
 let mode,find,answers,elapsed,seconds,speed,closest,started,nextBeat,history,muted=read('muted',false)
-let samples=[],lastSecond,feedback,deadline,previousFrame=-Infinity
+let samples=[],feedback,deadline,previousFrame=-Infinity
 const motion=matchMedia('(prefers-reduced-motion: reduce)').matches
 const animate=(node,frames,ms)=>{if(!motion)node.animate(frames,{duration:ms,easing:'ease-out'})}
 const focus=()=>input.focus({preventScroll:true})
@@ -79,7 +79,7 @@ window.addEventListener('soundblocked',()=>soundStatus('Playback blocked. Open t
 $('#sound').onclick=()=>{
   if(mode==='live'){
     setMuted(!muted)
-    if(!muted)audio.test()
+    if(!muted){audio.unlock();audio.relay()}
     focus()
     return
   }
@@ -105,7 +105,7 @@ $('#sound').onclick=()=>{
   $('#soundDone').onclick=close
 }
 function reset(){
-  samples=[];lastSecond=15
+  samples=[]
   art.reset()
   $('#results').hidden=true
   document.body.classList.remove('done')
@@ -146,13 +146,10 @@ function update(now){
   seconds=Math.max(0,(deadline-elapsed)*(1+(deadline+elapsed)/100))
   if(seconds<=0){finish();return}
   if(seconds<=5&&now>=nextBeat){
-    nextBeat=now+315+seconds*77
+    nextBeat=now+415+seconds*82
     audio.heart();art.thump()
     animate($('#tank'),[{transform:'scale(1.014)'},{transform:'scale(1)'}],240)
   }
-  const whole=Math.ceil(seconds)
-  if(lastSecond!==whole&&seconds>5)audio.relay()
-  lastSecond=whole
   if($('#rate').textContent!==speed.toFixed(1)+'×')drawStats()
 }
 function refill(){deadline=100*seconds/(Math.sqrt((50+elapsed)**2+100*seconds)+50+elapsed)+elapsed}
@@ -169,12 +166,10 @@ function start(){
   started=performance.now();mode='live';updateSpeaker();refill()
   document.body.classList.add('playing')
   $('#switch').disabled=true;status('Press Enter')
-  audio.pressure(1,false)
 }
 input.oninput=()=>{
   audio.unlock()
   if(input.value.trim())start()
-  audio.type()
 }
 function enableOnInteraction(event){
   if(!event.target.closest('#sound,dialog'))audio.unlock()
@@ -210,7 +205,7 @@ form.onsubmit=e=>{
   if(!closest||closest.left>seconds)closest={name,left:seconds}
   const gain=Math.min(4,15-seconds)
   samples.push([elapsed,seconds,seconds+gain])
-  seconds+=gain;refill();lastSecond=Math.ceil(seconds)
+  seconds+=gain;refill()
   answers.push(name)
   nextBeat=performance.now()+680
   const chip=document.createElement('span')
@@ -221,11 +216,10 @@ form.onsubmit=e=>{
   const amount=gain<.1?'Full':'+'+Number(gain.toFixed(1))+'s'
   status(name.length<10?name+' '+amount:clutch?'Nice save!':amount)
 
-  audio.surge(answers.length,clutch);audio.pressure(speed,seconds<=5)
+  audio.surge(clutch)
   art.hit(clutch)
   art.frame(performance.now(),seconds)
 }
-setInterval(()=>{if(mode==='live')audio.pressure(speed,seconds<=5)},230)
 function modal(html,closable=true){
   $('#close').hidden=!closable
   $('#content').innerHTML=html

@@ -42,9 +42,11 @@ button { cursor: pointer; touch-action: manipulation; }
 .play-head { padding: 0 0 6px; }
 .noun { display: flex; justify-content: space-between; align-items: center; font-weight: 900; font-stretch: 116%; font-size: 22px; line-height: 1.1; padding-bottom: 8px; }
 .tally { display: flex; align-items: center; gap: 12px; flex: none; }
-#score { font-size: 26px; line-height: 1; color: var(--yellow); font-variant-numeric: tabular-nums; }
+#score { display: flex; align-items: baseline; padding: 5px 9px 6px; font-size: 28px; line-height: 1; background: var(--yellow); color: var(--steel); font-variant-numeric: tabular-nums; }
+#score::after { content: '/100'; font-size: .52em; font-weight: 800; margin-left: 2px; }
 #score.up { animation: up .4s cubic-bezier(.2, 1.8, .4, 1); }
-#score.down { animation: nope .36s; color: var(--bad); }
+#score.down { animation: nope .36s, cost .9s; }
+@keyframes cost { 0%, 60% { background: var(--bad); } }
 @keyframes up { from { transform: scale(1.9); } }
 #lives { display: flex; gap: 5px; }
 #lives svg { width: 23px; fill: var(--bad); }
@@ -79,13 +81,20 @@ button { cursor: pointer; touch-action: manipulation; }
 .shout.on { display: block; animation: shout .3s cubic-bezier(.2, 1.6, .4, 1); }
 .shout.on ~ *, .shouting .count { visibility: hidden; }
 .shout b { display: block; font-weight: 900; font-stretch: 100%; font-size: min(var(--fit, 14vw), calc(var(--gap) * .24), 92px); line-height: .92; letter-spacing: -.02em; overflow-wrap: anywhere; }
-.shout span { display: inline-block; margin-top: 9px; padding: 3px 12px 5px; font-weight: 900; font-size: 18px; background: var(--steel); color: var(--cream); }
-.shout .t2 { background: var(--yellow); color: var(--steel); }
+.gain { display: inline-flex; align-items: stretch; margin-top: 10px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.gain span { display: grid; place-items: center; padding: 0 13px 2px; font-size: 25px; background: var(--steel); color: var(--cream); }
+.gain.none span { color: var(--dim); }
+.total { min-width: 2.9em; padding: 5px 13px 8px; font-size: 48px; font-stretch: 112%; background: var(--yellow); color: var(--steel); }
+.total::after { content: '/100'; font-size: .42em; margin-left: 2px; }
+.total.landed { animation: land .28s cubic-bezier(.2, 1.8, .4, 1); }
+@keyframes land { from { transform: scale(1.22); } }
 .shout em { display: block; font-style: normal; font-size: 16px; margin-top: 7px; }
 .side .shout em { display: none; }
 .side .shout { inset: 0 44% 0 8px; align-content: center; }
 .side .shout b { font-size: min(calc(var(--fit, 14vw) * .56), 48px); }
-.side .shout span { font-size: 14px; margin-top: 5px; }
+.side .gain { margin-top: 5px; }
+.side .gain span { font-size: 16px; padding: 0 8px 1px; }
+.side .total { font-size: 25px; padding: 3px 8px 4px; }
 @keyframes shout { from { transform: scale(2.2, .1); } }
 
 .panel { display: none; }
@@ -116,10 +125,19 @@ form { display: flex; gap: 8px; }
 #answer:focus { outline-width: 4px; }
 .len { position: absolute; right: 12px; top: 18px; font-size: 14px; color: #5b5752; pointer-events: none; }
 #go { width: auto; min-height: 56px; font-size: 18px; padding: 0 16px 2px; box-shadow: none; }
-.aids { display: flex; justify-content: space-between; margin: 4px 0 -8px; }
-.aids button { min-height: 44px; font-weight: 700; font-size: 15px; color: var(--dim); }
-.aids button:disabled { opacity: .45; cursor: default; }
-.aids button.sure { color: var(--bad); }
+.aids { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.aids button { min-height: 48px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 0 8px 1px; background: #3a404c; font-size: 17px; line-height: 1.1; white-space: nowrap; }
+.aids button:active { transform: translateY(2px); }
+.aids svg { flex: none; width: 21px; fill: none; stroke: var(--yellow); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+#skip svg { fill: var(--bad); stroke: var(--bad); }
+.aids b { font-weight: 900; }
+.aids i { font-style: normal; font-weight: 700; font-size: 15px; color: var(--yellow); }
+#skip i { color: #ff8b7c; }
+.aids i:empty { display: none; }
+.aids button:has(i:empty) { font-size: 15px; white-space: normal; text-wrap: balance; text-align: left; }
+.aids button:disabled { background: var(--plate); color: var(--yellow); cursor: default; }
+.aids button.sure { background: var(--bad); color: var(--steel); }
+.aids #skip.sure svg { fill: var(--steel); stroke: var(--steel); }
 
 [data-view=results] #bottom { max-height: 66%; overflow: visible; }
 #r-meta { padding-bottom: 4px; }
@@ -159,14 +177,16 @@ dialog p { margin-bottom: 8px; }
 /* Keyboard open, or a very short window. */
 @media (hover: hover) { .btn:hover { filter: brightness(1.06); } .opt:hover, .ac button:hover { background: #363b46; } }
 #app.short .bar { height: 44px; }
-#app.short .noun { font-size: 17px; padding-bottom: 5px; }
+#app.short .noun { font-size: 17px; padding: 4px 0 5px; }
 #app.short .rule { font-size: 13px; padding: 3px 7px 4px; }
 #app.short .and { font-size: 13px; }
 #app.short .clause:last-child .rule { font-size: 21px; padding: 5px 9px 7px; }
 #app.short .rules, #app.short .clause { gap: 4px 5px; }
-#app.short .aids { margin: -2px 0 -8px; }
-#app.short .aids button { min-height: 34px; font-size: 14px; }
-#app.short #score { font-size: 20px; }
+#app.short .aids { margin-top: 6px; }
+#app.short .aids button { min-height: 38px; font-size: 15px; }
+#app.short .aids i { font-size: 14px; }
+#app.short .aids button:has(i:empty) { font-size: 14px; }
+#app.short #score { font-size: 22px; padding: 2px 7px 3px; }
 #app.short .tray { height: 42px; }
 #app.short #bottom { padding: 2px 12px 8px; }
 #app.short .title { font-size: min(16vw, 80px); }
@@ -179,4 +199,7 @@ dialog p { margin-bottom: 8px; }
 #app.tiny .rule { padding: 1px 6px 2px; }
 #app.tiny .clause:last-child .rule { font-size: 18px; padding: 3px 8px 4px; }
 #app.tiny #bottom { padding-bottom: 4px; }
-#app.tiny .aids { margin: -2px 0 -3px; }
+#app.tiny .aids { margin-top: 4px; }
+#app.tiny .aids button { min-height: 32px; gap: 5px; padding: 0 4px; }
+#app.tiny .aids svg { width: 17px; }
+#app.tiny .aids button:has(i:empty) { font-size: 12px; line-height: 1; }

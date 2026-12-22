@@ -34,9 +34,14 @@ The first 14 are hand-picked in `public/dailies.js`: a list of categories and ru
 
 ## Categories
 
-Countries, animals, candy, fast food, Disney and Pixar, U.S. states, NBA teams, capitals, car brands, sports, fruit and veg, Marvel.
+Countries, animals, candy, fast food, Disney and Pixar, U.S. states, NBA teams, capitals, car brands, sports, fruit and veg, Marvel, Pokémon, dog breeds, US presidents, IPL players. New ones go at the end of the list, because challenge links store the position.
 
 Pop culture facts live in `datasets/fun-data.js` and `datasets/more-data.js`, entered by hand. A `?` or a `_MAYBE` list marks a debatable fact, which always counts in the player's favour. Chain dates and origins were checked against Wikipedia's list of US restaurant chains, candy against FiveThirtyEight's candy data, and Olympic sports, Disney films and NBA titles against published lists (December 2026). Cars, fruit and veg, and Marvel have not been checked against a source yet.
+
+Four files are generated, so edit the script and not the output:
+
+- `tools/build-data.py` makes `pokemon.js` (PokeAPI), `dogs.js` (AKC data) and `presidents.js` (congress-legislators). Dog origins, and presidents' heights, beards, birthplaces and military service, are by hand and unchecked.
+- `tools/build-ipl.py` makes `ipl.js`. Teams, runs, wickets, hundreds and titles are counted from ball-by-ball data for 2008 to 2026 ([IPL-DATASET](https://github.com/ritesh-ojha/IPL-DATASET), MIT). Captains and cap winners come from Wikipedia. Country, wicketkeeping and batting hand are by hand. Rerun it after each season.
 
 Generated puzzles use at most one spelling rule. `npm test` enforces it.
 

@@ -13,6 +13,10 @@ const OBVIOUS = {
   sports: list("Soccer,Basketball,Baseball,Tennis,American Football,Golf,Swimming,Ice Hockey,Volleyball,Running,Boxing,Cricket"),
   produce: list("Apple,Banana,Orange,Carrot,Potato,Tomato,Strawberry,Grape,Onion,Lemon,Broccoli,Lettuce,Watermelon"),
   marvel: list("Iron Man,Captain America,Thor,Hulk,Spider-Man,Black Widow,Thanos,Wolverine,Deadpool,Loki,Black Panther"),
+  pokemon: list("Pikachu,Charizard,Bulbasaur,Squirtle,Charmander,Mewtwo,Mew,Eevee,Snorlax,Jigglypuff,Gengar,Meowth,Psyduck,Blastoise,Magikarp"),
+  dogs: list("Labrador Retriever,Golden Retriever,German Shepherd,Poodle,Bulldog,Beagle,Chihuahua,Pug,Dachshund,Siberian Husky,Dalmatian,Rottweiler"),
+  presidents: list("George Washington,Abraham Lincoln,Barack Obama,Donald Trump,Joe Biden,John F. Kennedy,Bill Clinton,George W. Bush,Ronald Reagan,Thomas Jefferson,Richard Nixon"),
+  ipl: list("Virat Kohli,MS Dhoni,Rohit Sharma,Sachin Tendulkar,Jasprit Bumrah,Chris Gayle,AB de Villiers,Hardik Pandya,Ravindra Jadeja,Rishabh Pant,Shubman Gill"),
   states: list("California,Texas,Florida,New York,Alaska,Hawaii,Washington,Illinois,Georgia,Arizona,Colorado,Nevada"),
   animals: list("Lion,Tiger,Elephant,Giraffe,Zebra,Cheetah,Wolf,Fox,Bear,Panda,Koala,Kangaroo,Gorilla,Horse,Deer,Goat,Sheep,Cow,Pig,Dog,Cat,Rabbit,Squirrel,Mouse,Rat,Dolphin,Whale,Seal,Bat,Eagle,Owl,Crow,Parrot,Duck,Goose,Chicken,Penguin,Pigeon,Crocodile,Snail,Turtle,Frog,Shark,Salmon,Octopus,Ant,Bee,Butterfly,Mosquito,Cobra"),
 }

@@ -154,9 +154,13 @@ async function fits(page, label) {
   const bad = await page.evaluate(() => {
     const h = document.getElementById('app').clientHeight
     const out = []
-    for (const id of ['answer', 'go', 'rules', 'lives', 'score', 'skip']) {
+    for (const id of ['answer', 'go', 'rules', 'lives', 'score', 'hint', 'skip']) {
       const r = document.getElementById(id).getBoundingClientRect()
       if (r.left < -1 || r.right > innerWidth + 1 || r.bottom > h + 1) out.push(id)
+    }
+    for (const id of ['hint', 'skip', 'score']) {
+      const n = document.getElementById(id)
+      if (n.scrollWidth > n.clientWidth + 1) out.push(id + ' text')
     }
     if (document.getElementById('gap').clientHeight < 66) out.push('gap')
     if (document.documentElement.scrollWidth > innerWidth) out.push('sideways scroll')
@@ -207,6 +211,7 @@ console.log('✓ Full winning runs fit and finish at four sizes')
   await page.waitForFunction(n => document.getElementById('num').textContent === n, String(v.jaws[1].poolCount))
   await page.click('#hint')
   assert.match(await page.textContent('#hint'), /Starts with/)
+  await fits(page, 'With the hint showing')
   assert.equal(await page.textContent('#score'), '0', 'Hint costs 5')
   for (let i = 0; i < 3; i++) {
     await guess(page, wrong[i].name)

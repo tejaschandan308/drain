@@ -2,6 +2,10 @@ import {COUNTRIES, CAPITALS} from './datasets/geo-data.js'
 import {STATES, ANIMALS} from './datasets/extra-data.js'
 import {CANDIES, CHAINS, DRIVES_LEFT, FARM, HARD, HARDISH, NBA, NO_EGGS, OVER_40M, TOONS} from './datasets/fun-data.js'
 import * as M from './datasets/more-data.js'
+import {DOGS} from './datasets/dogs.js'
+import {IPL} from './datasets/ipl.js'
+import {POKEMON} from './datasets/pokemon.js'
+import {PRESIDENTS} from './datasets/presidents.js'
 import {DAILIES} from './dailies.js'
 
 // Normalize for letter-based constraints (diacritics folded, A-Z only).
@@ -854,6 +858,108 @@ const marvelRules = [
   ...makeLexicalRules(),
 ]
 
+const hasType = (type, label = type[0].toUpperCase() + type.slice(1)) => fact('type-' + type, 'type', `${label} type`, x => x.types.includes(type), x => `is ${x.types.join(' and ')} type`)
+const pokemonRules = [
+  hasType('water'), hasType('poison'), hasType('normal'), hasType('fire'), hasType('grass'), hasType('flying'), hasType('psychic'), hasType('ground'),
+  fact('twotypes', 'types', 'Has two types', x => x.types.length === 2, x => `is just ${x.types[0]} type`),
+  fact('onetype', 'types', 'Has just one type', x => x.types.length === 1, x => `is ${x.types.join(' and ')} type`),
+  fact('notwater', 'type', 'Not a Water type', x => !x.types.includes('water'), () => 'is a Water type'),
+  fact('notpoison', 'type', 'Not a Poison type', x => !x.types.includes('poison'), () => 'is a Poison type'),
+  fact('evolves', 'evolves', 'Can still evolve', is('evolves'), () => 'does not evolve any further'),
+  fact('final', 'evolves', 'Cannot evolve any further', not('evolves'), () => 'can still evolve'),
+  fact('evolved', 'stage', 'Evolves from another Pokémon', is('evolved'), () => 'does not evolve from anything'),
+  fact('unevolved', 'stage', 'Does not evolve from another Pokémon', not('evolved'), () => 'evolves from another Pokémon'),
+  fact('small', 'size', 'Under 1 metre tall (3 ft 3)', x => x.m < 1, x => `is ${x.m} m tall`),
+  fact('tall', 'size', 'At least 1 metre tall (3 ft 3)', x => x.m >= 1, x => `is ${x.m} m tall`),
+  fact('taller', 'size', 'At least 1.5 metres tall (4 ft 11)', x => x.m >= 1.5, x => `is ${x.m} m tall`),
+  fact('heavy', 'weight', 'Over 50 kg (110 lb)', x => x.kg > 50, x => `weighs ${x.kg} kg`),
+  fact('light', 'weight', 'Under 50 kg (110 lb)', x => x.kg < 50, x => `weighs ${x.kg} kg`),
+  fact('featherweight', 'weight', 'Under 20 kg (44 lb)', x => x.kg < 20, x => `weighs ${x.kg} kg`),
+  ...makeLexicalRules({allowWords: false}),
+]
+const BRED = {US: 'the US', UK: 'Britain', DE: 'Germany', FR: 'France', AS: 'Asia', RU: 'Russia', CA: 'Canada', CH: 'Switzerland', IE: 'Ireland'}
+const bred = x => (BRED[x.origin] ? `comes from ${BRED[x.origin]}` : 'comes from somewhere else')
+const inGroup = (id, group, label) => fact(id, 'group', label, x => (x.group == null ? null : x.group === group), x => `is in the ${x.group} group`)
+const weighs = x => `weighs ${x.lb[0]} to ${x.lb[1]} lb`
+const dogRules = [
+  inGroup('hound', 'Hound', 'A hound'),
+  inGroup('terrier', 'Terrier', 'In the terrier group'),
+  inGroup('working', 'Working', 'A working dog, like a Husky'),
+  inGroup('toy', 'Toy', 'A toy breed'),
+  fact('nottoy', 'group', 'Not a toy breed', x => (x.group == null ? null : x.group !== 'Toy'), () => 'is a toy breed'),
+  fact('notterrier', 'group', 'Not in the terrier group', x => (x.group == null ? null : x.group !== 'Terrier'), () => 'is in the terrier group'),
+  fact('under25', 'weight', 'Under 25 lb (11 kg)', x => (x.lb[1] <= 25 ? true : x.lb[0] < 25 ? null : false), weighs),
+  fact('over25', 'weight', 'Over 25 lb (11 kg)', x => (x.lb[0] >= 25 ? true : x.lb[1] > 25 ? null : false), weighs),
+  fact('over50', 'weight', 'Over 50 lb (23 kg)', x => (x.lb[0] >= 50 ? true : x.lb[1] > 50 ? null : false), weighs),
+  fact('over80', 'weight', 'Over 80 lb (36 kg)', x => (x.lb[0] >= 80 ? true : x.lb[1] > 80 ? null : false), weighs),
+  fact('british', 'origin', 'First bred in Britain', x => (x.origin == null ? null : x.origin === 'UK'), bred),
+  fact('notbritish', 'origin', 'Not first bred in Britain', x => (x.origin == null ? null : x.origin !== 'UK'), () => 'comes from Britain'),
+  fact('german', 'origin', 'First bred in Germany', x => (x.origin == null ? null : x.origin === 'DE'), bred),
+  fact('asian', 'origin', 'First bred in Asia', x => (x.origin == null ? null : x.origin === 'AS'), bred),
+  fact('dogplace', 'place', 'Has a place in its name', is('place'), () => 'has no place in its name'),
+  fact('dognoplace', 'place', 'No place in its name', not('place'), () => 'has a place in its name'),
+  fact('lowshed', 'shed', 'Does not shed much', is('lowShed'), () => 'sheds a lot'),
+  fact('sheds', 'shed', 'Leaves hair on your couch', not('lowShed'), () => 'barely sheds'),
+  ...makeLexicalRules(),
+]
+const presidentRules = [
+  fact('dem', 'party', 'A Democrat', x => (x.party == null ? null : x.party === 'Democrat'), () => 'was not a Democrat'),
+  fact('rep', 'party', 'A Republican', x => (x.party == null ? null : x.party === 'Republican'), () => 'was not a Republican'),
+  fact('notrep', 'party', 'Not a Republican', x => (x.party == null ? null : x.party !== 'Republican'), () => 'was a Republican'),
+  fact('notdem', 'party', 'Not a Democrat', x => (x.party == null ? null : x.party !== 'Democrat'), () => 'was a Democrat'),
+  fact('twowins', 'wins', 'Elected president at least twice', x => x.wins >= 2, x => (x.wins ? 'was elected once' : 'was never elected president')),
+  fact('onewin', 'wins', 'Elected president once, or never', x => x.wins < 2, () => 'was elected at least twice'),
+  fact('after1900', 'time', 'In office after 1900', x => x.to > 1900, x => `left office in ${x.to}`),
+  fact('before1900', 'time', 'In office before 1900', x => x.from < 1900, x => `took office in ${x.from}`),
+  fact('after1950', 'time', 'In office after 1950', x => x.to > 1950, x => `left office in ${x.to}`),
+  fact('wasvp', 'vp', 'Was vice president first', is('vp'), () => 'was never vice president'),
+  fact('nevervp', 'vp', 'Was never vice president', not('vp'), () => 'was vice president first'),
+  fact('general', 'army', 'Was an army general', is('general'), () => 'was not a general'),
+  fact('notgeneral', 'army', 'Was never an army general', not('general'), () => 'was a general'),
+  fact('hairy', 'hair', 'Had a beard or moustache', is('hair'), () => 'had no beard or moustache'),
+  fact('shaved', 'hair', 'No beard or moustache', not('hair'), () => 'had a beard or moustache'),
+  fact('vaoh', 'born', 'Born in Virginia or Ohio', is('home'), () => 'was born in another state'),
+  fact('notvaoh', 'born', 'Not born in Virginia or Ohio', not('home'), () => 'was born in Virginia or Ohio'),
+  fact('sixfoot', 'height', '6 feet or taller', is('tall'), () => 'was under 6 feet'),
+  fact('undersix', 'height', 'Under 6 feet tall', not('tall'), () => 'was 6 feet or taller'),
+  fact('survived', 'died', 'Did not die in office', not('died'), () => 'died in office'),
+  fact('notmoney', 'money', 'Not on Mount Rushmore or a US bill', not('icon'), () => 'is on one'),
+  fact('unique', 'surname', 'Nobody else had the same last name', not('shared'), () => 'shared a last name with another president'),
+  ...makeLexicalRules({allowWords: false}),
+]
+const LANDS = {IN: 'India', AU: 'Australia', SA: 'South Africa', WI: 'the West Indies', EN: 'England', NZ: 'New Zealand', LK: 'Sri Lanka', AF: 'Afghanistan', BD: 'Bangladesh', PK: 'Pakistan'}
+const CLUBS = {MI: 'Mumbai Indians', KKR: 'Kolkata Knight Riders', SRH: 'Sunrisers Hyderabad', PBKS: 'Punjab', GT: 'Gujarat Titans', CSK: 'Chennai Super Kings', RCB: 'Bangalore', RR: 'Rajasthan Royals', DC: 'Delhi', LSG: 'Lucknow'}
+// Two club rules can meet in one game, so the clubs are split into two sets.
+const playedFor = (id, group) => fact('for-' + id.toLowerCase(), group, `Has played for ${CLUBS[id]}`, x => x.teams.includes(id), () => `has never played for ${CLUBS[id]}`)
+const hails = x => `is from ${LANDS[x.country]}`
+const iplRules = [
+  ...['MI', 'KKR', 'SRH', 'PBKS', 'GT'].map(t => playedFor(t, 'club-a')),
+  ...['CSK', 'RCB', 'RR', 'DC', 'LSG'].map(t => playedFor(t, 'club-b')),
+  fact('indian', 'land', 'Indian', x => x.country === 'IN', hails),
+  fact('overseas', 'land', 'An overseas player', x => x.country !== 'IN', hails),
+  fact('aussie', 'land', 'Australian', x => x.country === 'AU', hails),
+  fact('oneclub', 'clubs', 'Has played for just one team', x => x.teams.length === 1, x => `has played for ${x.teams.length} teams`),
+  fact('manyclubs', 'clubs', 'Has played for 3 or more teams', x => x.teams.length >= 3, x => `has played for ${x.teams.length === 1 ? 'one team' : '2 teams'}`),
+  fact('runs1000', 'runs', 'Has 1,000 or more IPL runs', x => x.runs >= 1000, x => `has ${x.runs} runs`),
+  fact('runs3000', 'runs', 'Has 3,000 or more IPL runs', x => x.runs >= 3000, x => `has ${x.runs} runs`),
+  fact('wkts50', 'wickets', 'Has 50 or more IPL wickets', x => x.wickets >= 50, x => `has ${x.wickets} wickets`),
+  fact('wkts100', 'wickets', 'Has 100 or more IPL wickets', x => x.wickets >= 100, x => `has ${x.wickets} wickets`),
+  fact('nowkts', 'wickets', 'Has never taken an IPL wicket', x => !x.wickets, x => `has ${x.wickets} wickets`),
+  fact('hundred', 'hundred', 'Has hit an IPL hundred', x => x.hundreds > 0, () => 'has never hit an IPL hundred'),
+  fact('title', 'title', 'Played in a title-winning season', is('title'), () => 'never played in a title-winning season'),
+  fact('notitle', 'title', 'Never played in a title-winning season', not('title'), () => 'has played in a title-winning season'),
+  fact('cap', 'cap', 'Has won the Orange or Purple Cap', is('cap'), () => 'has never won either cap'),
+  fact('captain', 'captain', 'Has captained an IPL team', is('captain'), () => 'has never captained an IPL team'),
+  fact('notcaptain', 'captain', 'Has never captained an IPL team', not('captain'), () => 'has captained an IPL team'),
+  fact('keeper', 'keeper', 'A wicketkeeper', is('keeper'), () => 'is not a wicketkeeper'),
+  fact('left', 'hand', 'Bats left-handed', is('left'), () => 'bats right-handed'),
+  fact('right', 'hand', 'Bats right-handed', not('left'), () => 'bats left-handed'),
+  fact('y2008', 'era', 'Played in the first IPL, 2008', is('first'), () => 'did not play in 2008'),
+  fact('y2026', 'era', 'Played in the 2026 IPL', is('now'), () => 'did not play in 2026'),
+  fact('not2008', 'era', 'Did not play in the first IPL, 2008', not('first'), () => 'played in 2008'),
+  ...makeLexicalRules({allowWords: false}),
+]
+
 export const CATEGORIES = [
   {
     id: 'countries',
@@ -1031,6 +1137,66 @@ export const CATEGORIES = [
     placeholder: 'Search characters…',
     items: M.MARVEL,
     rules: marvelRules,
+    finalMin: 3,
+    finalMax: 9,
+    jaw5Min: 5,
+  },
+  {
+    id: 'pokemon',
+    title: 'Pokémon',
+    short: 'Pokémon',
+    plural: 'Pokémon',
+    baseLabel: 'Name one of the first 151 Pokémon',
+    baseShort: 'POKÉMON',
+    scope: 'The first 151 Pokémon.',
+    placeholder: 'Search Pokémon…',
+    items: POKEMON,
+    rules: pokemonRules,
+    finalMin: 3,
+    finalMax: 9,
+    jaw5Min: 5,
+  },
+  {
+    id: 'dogs',
+    title: 'Dog Breeds',
+    short: 'Dogs',
+    plural: 'breeds',
+    baseLabel: 'Name a dog breed',
+    baseShort: 'DOG',
+    scope: 'Well-known dog breeds.',
+    placeholder: 'Search breeds…',
+    items: DOGS,
+    rules: dogRules,
+    finalMin: 3,
+    finalMax: 9,
+    jaw5Min: 5,
+  },
+  {
+    id: 'presidents',
+    title: 'US Presidents',
+    short: 'Presidents',
+    plural: 'presidents',
+    baseLabel: 'Name a US president',
+    baseShort: 'PRESIDENT',
+    scope: 'Every US president.',
+    placeholder: 'Search presidents…',
+    items: PRESIDENTS,
+    rules: presidentRules,
+    finalMin: 3,
+    finalMax: 9,
+    jaw5Min: 5,
+  },
+  {
+    id: 'ipl',
+    title: 'IPL Players',
+    short: 'IPL',
+    plural: 'players',
+    baseLabel: 'Name an IPL player',
+    baseShort: 'IPL',
+    scope: 'IPL players, 2008 to 2026.',
+    placeholder: 'Search players…',
+    items: IPL,
+    rules: iplRules,
     finalMin: 3,
     finalMax: 9,
     jaw5Min: 5,

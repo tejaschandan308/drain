@@ -151,7 +151,7 @@ function begin({categoryIdx, seed, daily: day = null, duel = null}) {
   $('num').textContent = items.length
   $('count-label').textContent = fitLabel(0)
   $('hint').disabled = false
-  $('hint').textContent = `Hint, −${HINT_COST}`
+  label('hint', 'Hint', `−${HINT_COST} points`)
   hideShout()
   closeSuggestions()
   paintRules()
@@ -166,6 +166,13 @@ function begin({categoryIdx, seed, daily: day = null, duel = null}) {
   $('answer').focus({preventScroll: true}) // same tap, so phones open the keyboard
   audio.slam(0)
   audio.pressure(1)
+}
+
+// The two buttons under the box: what it does, then what it costs.
+function label(id, name, cost = '') {
+  const [b, i] = $(id).querySelectorAll('b, i')
+  b.textContent = name
+  i.textContent = cost
 }
 
 function say(text, kind = '') {
@@ -227,13 +234,27 @@ function paintLength() {
   if (on) $('len').textContent = lettersOnly($('answer').value).length
 }
 
-function shout(name, tag, line, kind = '') {
+// The answer, what it earned, and the running total counting up out of 100.
+function shout(name, tag, line, kind = '', before = game.score) {
   const box = $('shout')
+  const total = el('strong', {className: 'total', textContent: before})
   const longest = Math.max(...name.split(/\s+/).map(w => w.length), name.length * 0.5)
   box.style.setProperty('--fit', `${Math.min(17, 142 / longest)}vw`)
-  box.replaceChildren(el('b', {textContent: name}), el('span', {className: kind, textContent: tag}), el('em', {textContent: line}))
+  box.replaceChildren(el('b', {textContent: name}), el('p', {className: 'gain ' + kind}, el('span', {textContent: tag}), total), el('em', {textContent: line}))
+  tally(total, before, game.score)
   box.classList.add('on')
   $('gap').classList.add('shouting')
+}
+function tally(node, from, to) {
+  if (from === to || reduced.matches) return void (node.textContent = to)
+  const start = performance.now() + 220
+  const step = now => {
+    const t = Math.min(1, Math.max(0, (now - start) / 420))
+    node.textContent = Math.round(from + (to - from) * t)
+    if (t < 1) return requestAnimationFrame(step)
+    node.classList.add('landed')
+  }
+  requestAnimationFrame(step)
 }
 function hideShout() {
   $('shout').classList.remove('on')
@@ -325,12 +346,13 @@ $('form').onsubmit = async e => {
     await pause(105)
     if (game !== run) return
   }
+  const before = game.score
   updateScore()
   const lines = LINES[tier]
-  shout(res.item.name, tier === 2 ? `+${gain} and a rare 💎` : `+${gain} points`, lines[(res.item.name.length + idx) % lines.length], 't' + tier)
+  shout(res.item.name, tier === 2 ? `+${gain} 💎` : `+${gain}`, lines[(res.item.name.length + idx) % lines.length], 't' + tier, before)
   stage.cheer(tier)
   audio.tier(tier)
-  await pause(tier === 2 ? 1250 : 1000)
+  await pause(tier === 2 ? 1600 : 1400)
   if (game === run) onward()
 }
 
@@ -370,7 +392,7 @@ async function skip() {
   game.rounds.push({answer: null, missed: missed.name})
   paintRail()
   say('')
-  shout(missed.name, 'Skipped, 0 points', 'That would have worked.')
+  shout(missed.name, '+0', 'Skipped. That would have worked.', 'none')
   stage.hurt(3 - game.lives)
   audio.crack()
   navigator.vibrate?.([40, 40, 80])
@@ -401,7 +423,7 @@ $('hint').onclick = () => {
   game.hints = 1
   updateScore()
   $('hint').disabled = true
-  $('hint').textContent = `Starts with ${h.firstLetter}, ${h.letterCount} letters`
+  label('hint', `Starts with ${h.firstLetter}, ${h.letterCount} letters`)
   audio.autocorrect()
   $('answer').focus({preventScroll: true})
 }
@@ -411,14 +433,15 @@ let skipTimer
 function calmSkip() {
   clearTimeout(skipTimer)
   $('skip').className = ''
-  $('skip').textContent = game?.lives > 1 ? 'Skip, −1 life' : 'Give up'
+  if (game?.lives > 1) label('skip', 'Skip', '−1 life')
+  else label('skip', 'Give up')
 }
 $('skip').onclick = () => {
   if (phase !== 'live') return
   const last = game.lives < 2
   if (!$('skip').className) {
     $('skip').className = 'sure'
-    $('skip').textContent = last ? 'Really? He has a family' : 'Sure? Tap again'
+    label('skip', last ? 'Leave him? Tap again' : 'Sure? Tap again')
     skipTimer = setTimeout(calmSkip, 3200)
     return
   }

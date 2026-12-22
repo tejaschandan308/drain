@@ -14,8 +14,8 @@ Pinocchio|1940|D|0|0|1|1
 Fantasia|1940|D|?|0|0|1
 Dumbo|1941|D|1|0|1|1
 Bambi|1942|D|1|0|1|1
-Saludos Amigos|1942|D|?|0|0|0
-The Three Caballeros;Three Caballeros|1944|D|1|0|0|0
+Saludos Amigos|1943|D|?|0|0|0
+The Three Caballeros;Three Caballeros|1945|D|1|0|0|0
 Make Mine Music|1946|D|0|0|0|0
 Fun and Fancy Free|1947|D|?|0|0|0
 Melody Time|1948|D|0|0|0|0
@@ -132,21 +132,21 @@ Shake Shack|burger|2004|0|0|1
 Whataburger|burger|1950|0|0|1
 Culver's|burger|1984|0|1|0
 Krystal|burger|1932|0|?|0
-Checkers|burger|1986|0|0|0
-Rally's|burger|1985|0|0|0
+Checkers|burger|1985|0|0|0
+Rally's|burger|1986|0|0|0
 A&W|burger|1919|1|0|0
 Steak 'n Shake;Steak and Shake|burger|1934|0|0|0
 Freddy's;Freddy's Frozen Custard|burger|2002|0|1|0
 Smashburger|burger|2007|0|0|0
-Fatburger|burger|1952|1|0|0
+Fatburger|burger|1947|1|0|0
 Wingstop|chicken|1994|0|0|1
 Raising Cane's;Canes;Raising Canes|chicken|1996|0|?|1
 Zaxby's;Zaxbys|chicken|1990|0|?|0
 Bojangles|chicken|1977|0|?|0
 Church's;Church's Chicken;Church's Texas Chicken|chicken|1952|0|1|0
-El Pollo Loco|chicken|1975|?|0|0
+El Pollo Loco|chicken|1974|?|0|0
 Dave's Hot Chicken|chicken|2017|1|1|0
-Boston Market|chicken|1985|0|0|0
+Boston Market|chicken|1984|0|0|0
 Jollibee|chicken|1978|0|0|0
 Chipotle|mexican|1993|0|0|1
 Qdoba|mexican|1995|0|0|0
@@ -205,7 +205,7 @@ Almond Joy|1|1|0|0|1|1|1
 Mounds|1|0|0|0|1|1|0
 Heath;Heath Bar|1|1|?|0|1|1|0
 Skor|1|?|?|0|1|1|0
-PayDay;Pay Day|0|1|1|0|1|1|0
+PayDay;Pay Day|0|1|?|0|1|1|0
 100 Grand;Hundred Grand|1|0|1|0|1|0|0
 Take 5|1|1|1|0|1|1|0
 Mr. Goodbar|1|1|0|0|1|1|0
@@ -244,7 +244,7 @@ Nerds|0|0|0|1|0|0|1
 SweeTarts;Sweet Tarts|0|0|0|1|0|0|1
 Airheads|0|0|0|1|?|0|1
 Laffy Taffy|0|0|0|1|?|0|1
-Smarties|?|0|0|1|0|0|1
+Smarties|?|0|0|?|0|0|1
 Runts|0|0|0|1|0|0|0
 Dum Dums;Dum Dum Pops|0|0|0|1|0|0|1
 Blow Pops;Blow Pop|0|0|0|1|0|0|1

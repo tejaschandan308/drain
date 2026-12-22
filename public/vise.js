@@ -1,6 +1,7 @@
 import {COUNTRIES, CAPITALS} from './datasets/geo-data.js'
 import {STATES, ANIMALS} from './datasets/extra-data.js'
 import {CANDIES, CHAINS, DRIVES_LEFT, FARM, HARD, HARDISH, NBA, NO_EGGS, OVER_40M, TOONS} from './datasets/fun-data.js'
+import * as M from './datasets/more-data.js'
 import {DAILIES} from './dailies.js'
 
 // Normalize for letter-based constraints (diacritics folded, A-Z only).
@@ -359,7 +360,13 @@ function makeLexicalRules({allowWords = true} = {}) {
 const fact = (id, group, label, test, why) => ({id, group, kind: 'thematic', label, test: x => test(x) !== false, failReason: x => `${x.name} ${why(x)}`})
 const over = (year, want) => x => (x.year == null ? null : want === 'after' ? x.year >= year : x.year < year)
 
+// For facts kept as lists: on the first is yes, on the second is arguable.
+const listed = (yes, maybe) => x => (yes.has(x.name) ? true : maybe?.has(x.name) ? null : false)
+const is = key => x => x[key]
+const not = key => x => (x[key] == null ? null : !x[key])
+
 const countryRules = [
+  fact('olympics', 'olympics', 'Has hosted an Olympics', listed(M.OLYMPIC_COUNTRIES), () => 'has never hosted an Olympics'),
   fact('left', 'drive', 'Drives on the left', x => DRIVES_LEFT.has(x.name), () => 'drives on the right'),
   fact('big', 'pop', 'Over 40 million people', x => OVER_40M.has(x.name), () => 'has fewer than 40 million people'),
   {
@@ -468,6 +475,11 @@ const countryRules = [
 ]
 
 const capitalRules = [
+  fact('cap-olympics', 'olympics', 'Has hosted a Summer or Winter Olympics', listed(M.OLYMPIC_CAPITALS), () => 'has never hosted an Olympics'),
+  fact('cap-notbig', 'biggest', "Not its country's biggest city", listed(M.NOT_BIGGEST), () => "is its country's biggest city"),
+  fact('cap-alike', 'alike', 'Sounds like its country', listed(M.NAMED_LIKE_COUNTRY), () => 'sounds nothing like its country'),
+  fact('cap-left', 'drive', 'They drive on the left there', x => DRIVES_LEFT.has(x.country), x => `is in ${x.country}, where they drive on the right`),
+  fact('cap-big', 'pop', 'In a country of over 40 million people', x => OVER_40M.has(x.country), x => `is in ${x.country}, which has fewer than 40 million people`),
   {
     id: 'reg-eu', group: 'region', kind: 'thematic',
     label: 'In Europe', shortLabel: 'EUROPE',
@@ -538,6 +550,10 @@ const capitalRules = [
 ]
 
 const stateRules = [
+  fact('st-nfl', 'nfl', 'Has an NFL team', listed(M.NFL_STATES, new Set(['Kansas'])), () => 'has no NFL team'),
+  fact('st-nonfl', 'nfl', 'Has no NFL team', x => !M.NFL_STATES.has(x.name), () => 'has an NFL team'),
+  fact('st-lakes', 'lakes', 'Touches a Great Lake', listed(M.GREAT_LAKES), () => 'does not touch a Great Lake'),
+  fact('st-person', 'person', 'Named after a person', listed(M.ROYAL_STATES), () => 'is not named after a person'),
   {
     id: 'st-west', group: 'region', kind: 'thematic',
     label: 'In the West', shortLabel: 'WEST',
@@ -626,6 +642,8 @@ const stateRules = [
 ]
 
 const animalRules = [
+  fact('an-stripes', 'stripes', 'Has stripes', listed(M.STRIPES, M.STRIPED_MAYBE), () => 'is not stripy'),
+  fact('an-pet', 'pet', 'People keep it as a pet', listed(M.PETS, M.PETS_MAYBE), () => 'is not a pet'),
   fact('an-eggs', 'eggs', 'Lays eggs', x => (x.cls === 'mammal' ? x.name === 'Platypus' : x.cls === 'fish' || x.name === 'Salamander' ? (NO_EGGS.has(x.name) ? false : null) : !NO_EGGS.has(x.name)), () => 'gives birth to live young'),
   fact('an-farm', 'farm', 'You might see it on a farm', x => FARM.has(x.name), () => 'is not a farm animal'),
   {
@@ -706,6 +724,8 @@ const animalRules = [
 const FOODS = {burger: 'burgers', chicken: 'chicken', mexican: 'Mexican food', pizza: 'pizza', sandwich: 'sandwiches', sweet: 'sweet treats or coffee', asian: 'Chinese food', seafood: 'seafood', 'hot dog': 'hot dogs'}
 const known = x => `is known for ${FOODS[x.food]}`
 const toonRules = [
+  fact('oscar', 'oscar', 'Won the Oscar for Best Animated Feature', listed(M.ANIMATED_OSCAR), () => 'did not win that Oscar'),
+  fact('live', 'live', 'Has a live-action version', listed(M.LIVE_ACTION, M.LIVE_ACTION_MAYBE), () => 'has no live-action version'),
   fact('pixar', 'studio', 'Made by Pixar', x => x.pixar, () => 'is Disney Animation, not Pixar'),
   fact('notpixar', 'studio', 'Not a Pixar film', x => !x.pixar, () => 'is a Pixar film'),
   fact('pre1990', 'year', 'Released before 1990', over(1990, 'before'), x => `came out in ${x.year}`),
@@ -719,6 +739,8 @@ const toonRules = [
   ...makeLexicalRules(),
 ]
 const chainRules = [
+  fact('foodname', 'foodname', 'Has a food in its name', listed(M.FOOD_NAME, M.FOOD_NAME_MAYBE), () => 'has no food in its name'),
+  fact('south', 'cali', 'Started in the American South', listed(M.SOUTH, M.SOUTH_MAYBE), () => 'did not start in the South'),
   fact('burger', 'food', 'Known for burgers', x => x.food === 'burger', known),
   fact('noburger', 'food', 'Not a burger place', x => x.food !== 'burger', known),
   fact('chicken', 'food', 'Known for chicken', x => x.food === 'chicken', known),
@@ -731,6 +753,9 @@ const chainRules = [
   ...makeLexicalRules(),
 ]
 const candyRules = [
+  fact('pieces', 'pieces', 'Comes in lots of little pieces', listed(M.PIECES, M.PIECES_MAYBE), () => 'does not come in little pieces'),
+  fact('notpieces', 'pieces', 'Not a bag of little pieces', x => !M.PIECES.has(x.name), () => 'comes in little pieces'),
+  fact('candyperson', 'person', "Has a person's name in it", listed(M.CANDY_PERSON, M.CANDY_PERSON_MAYBE), () => "has no person's name in it"),
   fact('choc', 'choc', 'Has chocolate in it', x => x.choc, () => 'has no chocolate'),
   fact('nochoc', 'choc', 'Not a chocolate candy', x => (x.choc == null ? null : !x.choc), () => 'has chocolate in it'),
   fact('nuts', 'nuts', 'Has nuts or peanut butter in it', x => x.nuts, () => 'is not made with nuts'),
@@ -743,6 +768,11 @@ const candyRules = [
   ...makeLexicalRules(),
 ]
 const nbaRules = [
+  fact('champs', 'champs', 'Has won an NBA title', listed(M.CHAMPIONS), () => 'have never won an NBA title'),
+  fact('nochamps', 'champs', 'Has never won an NBA title', x => !M.CHAMPIONS.has(x.name), () => 'have won an NBA title'),
+  fact('moved', 'moved', 'Used to play in another city', listed(M.MOVED, M.MOVED_MAYBE), () => 'have never moved city'),
+  fact('stayed', 'moved', 'Never moved from another city', x => !M.MOVED.has(x.name), () => 'moved from another city'),
+  fact('notperson', 'person', 'Not named after a kind of person', x => (M.NOT_A_PERSON.has(x.name) ? true : ['Clippers', 'Pacers', '76ers', 'Lakers', 'Mavericks'].includes(x.name) ? null : false), () => 'are named after a kind of person'),
   fact('east', 'conf', 'Eastern Conference', x => x.east, () => 'play in the West'),
   fact('west', 'conf', 'Western Conference', x => !x.east, () => 'play in the East'),
   fact('coast', 'coast', 'Home state touches the sea', x => x.coast, x => `play in ${x.state}, which has no sea coast`),
@@ -752,6 +782,76 @@ const nbaRules = [
   fact('old', 'age', 'Started before 1980', x => (x.late == null ? null : !x.late), () => 'started in 1980 or later'),
   fact('sun', 'state', 'From California, Texas or Florida', x => ['California', 'Texas', 'Florida'].includes(x.state), x => `are from ${x.state}`),
   ...makeLexicalRules({allowWords: false}),
+]
+
+const COUNTRY = {US: 'American', JP: 'Japanese', KR: 'Korean', DE: 'German', IT: 'Italian', UK: 'British', SE: 'Swedish', FR: 'French', ES: 'Spanish', CZ: 'Czech', RO: 'Romanian', RU: 'Russian', CN: 'Chinese', IN: 'Indian', HR: 'Croatian', AU: 'Australian', VN: 'Vietnamese'}
+const from = x => `is ${COUNTRY[x.country]}`
+const EUROPE = new Set(['DE', 'IT', 'UK', 'SE', 'FR', 'ES', 'CZ', 'RO', 'HR'])
+const carRules = [
+  fact('us', 'country', 'American', x => x.country === 'US', from),
+  fact('notus', 'country', 'Not American', x => x.country !== 'US', from),
+  fact('jp', 'country', 'Japanese', x => x.country === 'JP', from),
+  fact('de', 'country', 'German', x => x.country === 'DE', from),
+  fact('eu', 'country', 'European', x => (x.country === 'RU' ? null : EUROPE.has(x.country)), from),
+  fact('car-person', 'person', 'Named after a person', is('person'), () => 'is not named after a person'),
+  fact('car-noperson', 'person', 'Not named after a person', not('person'), () => 'is named after a person'),
+  fact('car-animal', 'logo', 'Has an animal in its logo', is('animal'), () => 'has no animal in its logo'),
+  fact('pickup', 'pickup', 'Has sold a pickup truck', is('pickup'), () => 'has never sold a pickup'),
+  fact('nopickup', 'pickup', 'Has never sold a pickup truck', not('pickup'), () => 'has sold a pickup'),
+  fact('running', 'gone', 'Still makes cars', not('gone'), () => 'no longer makes cars'),
+  fact('car-old', 'year', 'Started before 1930', over(1930, 'before'), x => `started in ${x.year}`),
+  fact('car-1950', 'year', 'Started before 1950', over(1950, 'before'), x => `started in ${x.year}`),
+  fact('car-new', 'year', 'Started in 1950 or later', over(1950, 'after'), x => `started in ${x.year}`),
+  ...makeLexicalRules(),
+]
+const sportRules = [
+  fact('ball', 'ball', 'Uses a ball', is('ball'), () => 'does not use a ball'),
+  fact('noball', 'ball', 'No ball involved', not('ball'), () => 'uses a ball'),
+  fact('team', 'team', 'Played in teams', is('team'), () => 'is not a team sport'),
+  fact('solo', 'team', 'You can compete alone', not('team'), () => 'is a team sport'),
+  fact('oly', 'oly', 'In the Olympics', is('olympic'), () => 'is not in the Olympics'),
+  fact('cold', 'cold', 'Needs ice or snow', is('cold'), () => 'does not need ice or snow'),
+  fact('notcold', 'cold', 'No ice or snow needed', not('cold'), () => 'needs ice or snow'),
+  fact('dry', 'water', 'You stay dry', not('water'), () => 'gets you wet'),
+  fact('stick', 'stick', 'Uses a bat, racket, club or stick', is('stick'), () => 'does not use a bat, racket, club or stick'),
+  fact('nostick', 'stick', 'No bat, racket, club or stick', not('stick'), () => 'uses one'),
+  fact('nofight', 'fight', 'Not a fighting sport', not('fight'), () => 'is a fighting sport'),
+  fact('judged', 'judged', 'Judges give the scores', is('judged'), () => 'is not scored by judges'),
+  fact('unjudged', 'judged', 'No judges giving scores', not('judged'), () => 'is scored by judges'),
+  fact('goals', 'goals', 'Has a goal or goal line', is('goals'), () => 'has no goal'),
+  ...makeLexicalRules(),
+]
+const produceRules = [
+  fact('fruit', 'kind', 'You would call it a fruit', x => (x.kind == null ? null : x.kind === 'F'), () => 'is a vegetable'),
+  fact('veg', 'kind', 'You would call it a vegetable', x => (x.kind == null ? null : x.kind === 'V'), () => 'is a fruit'),
+  fact('tree', 'grows', 'Grows on a tree', is('tree'), () => 'does not grow on a tree'),
+  fact('notree', 'grows', 'Does not grow on a tree', not('tree'), () => 'grows on a tree'),
+  fact('under', 'grows', 'Grows underground', is('under'), () => 'does not grow underground'),
+  fact('nostone', 'stone', 'No stone or pit inside', not('stone'), () => 'has a stone or pit'),
+  fact('stone', 'stone', 'Has a stone or pit', is('stone'), () => 'has no stone or pit'),
+  fact('nocitrus', 'citrus', 'Not a citrus fruit', not('citrus'), () => 'is a citrus fruit'),
+  fact('red', 'color', 'Can be red', is('red'), () => 'is not red'),
+  fact('green', 'color', 'Can be green', is('green'), () => 'is not green'),
+  fact('yellow', 'color', 'Can be yellow or orange', is('yellow'), () => 'is not yellow or orange'),
+  fact('rawfood', 'raw', 'People eat it raw', is('raw'), () => 'is not usually eaten raw'),
+  fact('peel', 'peel', 'You peel it first', is('peel'), () => 'does not need peeling'),
+  fact('nopeel', 'peel', 'No peeling needed', not('peel'), () => 'needs peeling'),
+  ...makeLexicalRules(),
+]
+const marvelRules = [
+  fact('avenger', 'team', 'Has been an Avenger', is('avenger'), () => 'has never been an Avenger'),
+  fact('xmen', 'team', 'From the X-Men films', is('xmen'), () => 'is not from the X-Men films'),
+  fact('hero', 'side', 'Not a villain', not('villain'), () => 'is a villain'),
+  fact('villain', 'side', 'A villain', is('villain'), () => 'is not a villain'),
+  fact('mask', 'mask', 'Wears a mask or helmet', is('mask'), () => 'does not wear a mask'),
+  fact('nomask', 'mask', 'Shows their face', not('mask'), () => 'wears a mask or helmet'),
+  fact('mwoman', 'gender', 'A woman', is('woman'), () => 'is not a woman'),
+  fact('mflies', 'flies', 'Can fly', is('flies'), () => 'cannot fly'),
+  fact('mground', 'flies', 'Cannot fly', not('flies'), () => 'can fly'),
+  fact('alien', 'home', 'Not from Earth', is('alien'), () => 'is from Earth'),
+  fact('earth', 'home', 'From Earth', not('alien'), () => 'is not from Earth'),
+  fact('mtitle', 'title', 'Name is in a film title', is('title'), () => 'has no film with their name in the title'),
+  ...makeLexicalRules(),
 ]
 
 export const CATEGORIES = [
@@ -874,6 +974,66 @@ export const CATEGORIES = [
     finalMin: 3,
     finalMax: 9,
     jaw5Min: 6,
+  },
+  {
+    id: 'cars',
+    title: 'Car Brands',
+    short: 'Car Brands',
+    plural: 'brands',
+    baseLabel: 'Name a car brand',
+    baseShort: 'CAR BRANDS',
+    scope: 'Car makers past and present.',
+    placeholder: 'Search brands…',
+    items: M.CARS,
+    rules: carRules,
+    finalMin: 3,
+    finalMax: 9,
+    jaw5Min: 5,
+  },
+  {
+    id: 'sports',
+    title: 'Sports',
+    short: 'Sports',
+    plural: 'sports',
+    baseLabel: 'Name a sport',
+    baseShort: 'SPORTS',
+    scope: 'Popular and Olympic sports.',
+    placeholder: 'Search sports…',
+    items: M.SPORTS,
+    rules: sportRules,
+    finalMin: 3,
+    finalMax: 9,
+    jaw5Min: 5,
+  },
+  {
+    id: 'produce',
+    title: 'Fruit and Veg',
+    short: 'Fruit and Veg',
+    plural: 'fruits and vegetables',
+    baseLabel: 'Name a fruit or vegetable',
+    baseShort: 'FRUIT AND VEG',
+    scope: 'What you would find in a supermarket.',
+    placeholder: 'Search…',
+    items: M.PRODUCE,
+    rules: produceRules,
+    finalMin: 3,
+    finalMax: 9,
+    jaw5Min: 5,
+  },
+  {
+    id: 'marvel',
+    title: 'Marvel',
+    short: 'Marvel',
+    plural: 'characters',
+    baseLabel: 'Name a Marvel film character',
+    baseShort: 'MARVEL',
+    scope: 'Characters from Marvel films.',
+    placeholder: 'Search characters…',
+    items: M.MARVEL,
+    rules: marvelRules,
+    finalMin: 3,
+    finalMax: 9,
+    jaw5Min: 5,
   },
 ]
 
@@ -1002,8 +1162,8 @@ export function createVise(categoryIdx, seed) {
 
   for (let attempt = 0; attempt < 280; attempt++) {
     const rng = mulberry32(hashSeed(`${cat.id}:${seedStr}:${attempt}`))
-    const minThematic = attempt < 140 ? 3 : 2
-    const maxLexical = attempt < 140 ? 2 : 3
+    const minThematic = attempt < 230 ? 4 : 3
+    const maxLexical = attempt < 230 ? 1 : 2
     const relaxation = attempt > 170 ? 1 : 0
 
     function search(jawNum, pool, chosen, thematicCount, lexicalCount) {
@@ -1151,8 +1311,8 @@ export function encodeDuel(run, offline = false) {
 }
 
 export function decodeDuel(str) {
-  const m = String(str || '').trim().match(/^(?:#duel=|VISE-)4-([0-7])-([A-Z0-9]{2,10})-(100|\d{1,2})-([0-6])-([0-8])-([0-6])(?:-([A-Z0-9]{1,10}))?$/i)
-  if (!m) return null
+  const m = String(str || '').trim().match(/^(?:#duel=|VISE-)4-(\d|1\d)-([A-Z0-9]{2,10})-(100|\d{1,2})-([0-6])-([0-8])-([0-6])(?:-([A-Z0-9]{1,10}))?$/i)
+  if (!m || !CATEGORIES[+m[1]]) return null
   return {categoryIdx: +m[1], seed: m[2].toUpperCase(), score: +m[3], gems: +m[4], rank: +m[5], reached: +m[6], handle: sanitizeHandle(m[7] || '')}
 }
 

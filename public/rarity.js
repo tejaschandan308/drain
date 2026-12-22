@@ -9,6 +9,10 @@ const OBVIOUS = {
   food: list("McDonald's,Burger King,Wendy's,Taco Bell,KFC,Subway,Chick-fil-A,Starbucks,Domino's,Pizza Hut,Chipotle,Dunkin'"),
   toons: list("Frozen,The Lion King,Toy Story,Moana,Finding Nemo,Cinderella,Aladdin,Snow White and the Seven Dwarfs,Cars,The Little Mermaid,Beauty and the Beast,Up,Encanto"),
   nba: list("Lakers,Celtics,Warriors,Bulls,Knicks,Heat"),
+  cars: list("Ford,Toyota,Honda,BMW,Tesla,Chevrolet,Mercedes-Benz,Audi,Volkswagen,Ferrari,Nissan,Lamborghini,Porsche"),
+  sports: list("Soccer,Basketball,Baseball,Tennis,American Football,Golf,Swimming,Ice Hockey,Volleyball,Running,Boxing,Cricket"),
+  produce: list("Apple,Banana,Orange,Carrot,Potato,Tomato,Strawberry,Grape,Onion,Lemon,Broccoli,Lettuce,Watermelon"),
+  marvel: list("Iron Man,Captain America,Thor,Hulk,Spider-Man,Black Widow,Thanos,Wolverine,Deadpool,Loki,Black Panther"),
   states: list("California,Texas,Florida,New York,Alaska,Hawaii,Washington,Illinois,Georgia,Arizona,Colorado,Nevada"),
   animals: list("Lion,Tiger,Elephant,Giraffe,Zebra,Cheetah,Wolf,Fox,Bear,Panda,Koala,Kangaroo,Gorilla,Horse,Deer,Goat,Sheep,Cow,Pig,Dog,Cat,Rabbit,Squirrel,Mouse,Rat,Dolphin,Whale,Seal,Bat,Eagle,Owl,Crow,Parrot,Duck,Goose,Chicken,Penguin,Pigeon,Crocodile,Snail,Turtle,Frog,Shark,Salmon,Octopus,Ant,Bee,Butterfly,Mosquito,Cobra"),
 }

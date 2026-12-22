@@ -34,7 +34,11 @@ The first 14 are hand-picked in `public/dailies.js`: a list of categories and ru
 
 ## Categories
 
-Countries, animals, candy, fast food, Disney and Pixar, U.S. states, NBA teams, capitals. The pop culture facts live in `datasets/fun-data.js` and were entered by hand. A `?` there marks a debatable fact, which always counts in the player's favour.
+Countries, animals, candy, fast food, Disney and Pixar, U.S. states, NBA teams, capitals, car brands, sports, fruit and veg, Marvel.
+
+Pop culture facts live in `datasets/fun-data.js` and `datasets/more-data.js`, entered by hand. A `?` or a `_MAYBE` list marks a debatable fact, which always counts in the player's favour. Chain dates and origins were checked against Wikipedia's list of US restaurant chains, candy against FiveThirtyEight's candy data, and Olympic sports, Disney films and NBA titles against published lists (December 2026). Cars, fruit and veg, and Marvel have not been checked against a source yet.
+
+Generated puzzles use at most one spelling rule. `npm test` enforces it.
 
 ## Challenge links
 

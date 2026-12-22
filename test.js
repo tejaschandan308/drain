@@ -107,6 +107,15 @@ for (let c = 0; c < CATEGORIES.length; c++) {
     seqs.add(ids.join())
   }
   console.log(`  ${CATEGORIES[c].id}: ${openers.size} openers, ${seqs.size} of 40 puzzles unique`)
+  const wordy = [...Array(40).keys()].filter(t => createVise(c, 'D' + (c + 1 + 8 * (t + 3))).jaws.filter(j => j.rule.kind === 'lexical').length > 1)
+  assert.equal(wordy.length, 0, `${CATEGORIES[c].id}: more than one spelling rule in a game`)
+  const taken = new Map()
+  for (const item of CATEGORIES[c].items) {
+    for (const n of [item.name, ...item.aliases].map(n => n.toLowerCase())) {
+      assert.ok(!taken.has(n) || taken.get(n) === item, `${CATEGORIES[c].id}: "${n}" means two things`)
+      taken.set(n, item)
+    }
+  }
   assert.ok(openers.size >= 6 && seqs.size >= 34, `${CATEGORIES[c].id} dailies repeat too much`)
   assert.ok(CATEGORIES[c].items.some(i => tierOf(CATEGORIES[c].id, i) === 2), `${CATEGORIES[c].id} has no rare answers`)
 }

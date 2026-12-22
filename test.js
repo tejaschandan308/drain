@@ -13,6 +13,7 @@ import {
 } from './public/vise.js'
 import {POINTS, rankOf, tierOf} from './public/rarity.js'
 import {DAILIES} from './public/dailies.js'
+import {createPoison, GENTLE, offer} from './public/poison.js'
 
 mkdirSync('scratch', {recursive: true})
 const execPath = ['/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find(existsSync)
@@ -122,6 +123,35 @@ assert.deepEqual(decodeDuel(encodeDuel({...duel, score: 100, handle: ''}, true))
 assert.equal(decodeDuel('#duel=3-0-D1-6-3-0-60000'), null)
 assert.equal(decodeDuel('#duel=4-0-D1-101-0-0-6'), null)
 console.log('✓ Variety, scoring and challenge codes verified')
+
+// Pick your poison: every path must reach round 6 with something left to say
+assert.equal(GENTLE.reduce((a, b) => a + b), 62)
+for (let c = 0; c < CATEGORIES.length; c++) {
+  for (let t = 0; t < 120; t++) {
+    const v = createPoison(c, 'P' + t)
+    const again = createPoison(c, 'P' + t)
+    const used = new Map()
+    for (let r = 0; r < 6; r++) {
+      const open = v.jaws[r].survivors.filter(s => !used.has(s.name))
+      assert.ok(open.length, `${v.category.id} P${t}: nothing left in round ${r + 1}`)
+      used.set((open.find(s => s.fame) || open[0]).name, r + 1)
+      if (r === 5) break
+      const picks = offer(v, used)
+      assert.ok(picks, `${v.category.id} P${t}: no choice after round ${r + 1}`)
+      const [gentle, nasty] = picks
+      assert.notEqual(gentle.rule.id, nasty.rule.id)
+      assert.ok(nasty.poolCount <= gentle.poolCount && gentle.poolCount < v.jaws[r].poolCount)
+      assert.ok(nasty.points > gentle.points)
+      assert.deepEqual(offer(again, used).map(j => j.rule.id), picks.map(j => j.rule.id), 'Same picks, same offers')
+      const i = t % 4 < 2 ? t % 4 : (t >> r) & 1
+      v.jaws.push(picks[i])
+      again.jaws.push(picks[i])
+    }
+  }
+}
+assert.equal(rankOf({answered: 6, reached: 6, livesLeft: 3, hintsUsed: 0, full: false}), 7)
+assert.deepEqual(decodeDuel(encodeDuel({...duel, poison: true})), {...duel, handle: 'ALEX', poison: true})
+console.log('✓ Pick your poison never runs dry')
 
 // 6. Real play, at desktop, phone and phone-with-keyboard sizes
 const browser = await chromium.launch({executablePath: execPath, args: ['--no-sandbox']})
@@ -270,6 +300,45 @@ console.log('✓ Full winning runs fit and finish at four sizes')
   await page.waitForTimeout(1200)
   assert.equal(await page.textContent('#r-num'), '15')
   assert.deepEqual(page.errors, [])
+}
+for (const size of [{width: 390, height: 844}, {width: 390, height: 470}, {width: 320, height: 420}]) {
+  const label = `poison ${size.width}x${size.height}`
+  const page = await open(size, '/#duel=5-3-ABC123-40-1-7-6-MIA')
+  await page.click('#start')
+  const v = createPoison(3, 'ABC123')
+  const used = new Map()
+  let total = 0
+  for (let r = 0; r < 6; r++) {
+    await page.waitForFunction(n => document.getElementById('num').textContent === n, String(v.jaws[r].poolCount))
+    const s = v.jaws[r].survivors.find(x => !used.has(x.name))
+    used.set(s.name, r + 1)
+    total += v.jaws[r].points
+    await guess(page, s.name)
+    if (r === 5) break
+    await page.waitForSelector('#offer:not([hidden])')
+    await page.waitForTimeout(300)
+    const picks = offer(v, used)
+    assert.deepEqual(await page.$$eval('.pick b', els => els.map(e => e.textContent)), picks.map(j => j.rule.label))
+    const spills = await page.$$eval('.pick', els => els.filter(e => {
+      const r = e.getBoundingClientRect()
+      return e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 || r.bottom > document.getElementById('app').clientHeight + 1
+    }).map(e => e.textContent))
+    assert.deepEqual(spills, [], `${label}: a choice does not fit`)
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'answer', 'Keyboard must stay open while choosing')
+    const i = r % 2 ? 0 : 1
+    if (r === 0) await page.keyboard.press('2')
+    else await page.click(`.pick >> nth=${i}`)
+    v.jaws.push(picks[i])
+  }
+  await page.waitForFunction(() => document.getElementById('app').dataset.view === 'results')
+  await page.waitForTimeout(1200)
+  assert.equal(await page.textContent('#r-num'), String(total))
+  assert.equal(await page.textContent('#r-rank'), 'Diamond', 'Flawless needs every nasty rule')
+  assert.match(await page.textContent('#log'), /You passed on/)
+  await page.click('#again')
+  await page.waitForFunction(() => document.getElementById('app').dataset.view === 'play')
+  assert.deepEqual(page.errors, [])
+  await page.context().close()
 }
 console.log('✓ Losing, challenges, hints, skipping and reduced motion verified')
 await browser.close()

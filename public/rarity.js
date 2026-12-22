@@ -47,8 +47,8 @@ export const RANKS = [
   {name: 'Flawless diamond', roast: 'Not a single slip. Send this to someone.'},
 ]
 // answered: rounds with a right answer. reached: rounds got through, skips included.
-export function rankOf({answered, reached, livesLeft, hintsUsed}) {
+export function rankOf({answered, reached, livesLeft, hintsUsed, full = true}) {
   if (reached < 6) return answered
   if (answered < 6) return 6
-  return livesLeft === 3 && !hintsUsed ? 8 : 7
+  return livesLeft === 3 && !hintsUsed && full ? 8 : 7
 }

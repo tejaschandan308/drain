@@ -116,6 +116,22 @@ form { display: flex; gap: 8px; }
 #answer:focus { outline-width: 4px; }
 .len { position: absolute; right: 12px; top: 18px; font-size: 14px; color: #5b5752; pointer-events: none; }
 #go { width: auto; min-height: 56px; font-size: 18px; padding: 0 16px 2px; box-shadow: none; }
+.offer:not([hidden]) { position: absolute; inset: 0; z-index: 1; background: var(--steel); display: flex; flex-direction: column; gap: 6px; animation: rise .22s cubic-bezier(.2, 1, .3, 1); }
+#play { position: relative; }
+#offer-title { font-weight: 800; font-size: 16px; line-height: 1.2; text-align: center; }
+#offer-picks { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pick { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; padding: 8px 11px 9px; text-align: left; background: #343a46; }
+.pick b { font-weight: 900; font-size: 18px; line-height: 1.08; text-wrap: balance; }
+.pick span { display: flex; justify-content: space-between; align-items: baseline; font-weight: 800; font-size: 14px; }
+.pick i { font-style: normal; font-weight: 900; font-size: 20px; line-height: 1; color: var(--yellow); }
+.pick.nasty { background: #c9291b; }
+.pick.nasty i { color: #fff; }
+.pick:active, .pick.sel { outline: 3px solid var(--yellow); outline-offset: -3px; }
+#app.short .pick { padding: 6px 9px 7px; }
+#app.short .pick b { font-size: 16px; }
+#app.short #offer-title { font-size: 14px; }
+#app.tiny #offer-title { display: none; }
+#app.tiny .pick b { font-size: 15px; }
 .aids { display: flex; justify-content: space-between; margin: 4px 0 -8px; }
 .aids button { min-height: 44px; font-weight: 700; font-size: 15px; color: var(--dim); }
 .aids button:disabled { opacity: .45; cursor: default; }
@@ -136,7 +152,7 @@ form { display: flex; gap: 8px; }
 .log li { display: grid; grid-template-columns: 12px 1fr auto; gap: 0 12px; align-items: center; padding: 9px 0; border-top: 2px solid var(--plate); }
 .log i { align-self: stretch; background: var(--c); }
 .log b { display: block; font-weight: 800; font-size: 17px; line-height: 1.15; }
-.log small { color: var(--dim); font-size: 14px; }
+.log small { display: block; color: var(--dim); font-size: 14px; }
 .log span:last-child { text-align: right; font-weight: 700; font-size: 15px; white-space: nowrap; }
 .log .rare { color: var(--yellow); }
 .saved { font-size: 16px; padding: 12px 0; border-top: 2px solid var(--plate); }
@@ -180,3 +196,4 @@ dialog p { margin-bottom: 8px; }
 #app.tiny .clause:last-child .rule { font-size: 18px; padding: 3px 8px 4px; }
 #app.tiny #bottom { padding-bottom: 4px; }
 #app.tiny .aids { margin: -2px 0 -3px; }
+#play:has(.offer:not([hidden])) #answer { outline-width: 0; }

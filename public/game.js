@@ -3,6 +3,7 @@ import {
   evaluateGuess, getHint, hasLengthRule, lettersOnly, randomSeed, sanitizeHandle, shareText,
 } from './vise.js'
 import {HINT_COST, LINES, POINTS, rankOf, RANKS, tierOf} from './rarity.js'
+import {createPoison, GENTLE, offer} from './poison.js'
 import * as audio from './audio.js'
 import {createStage, HEAT} from './stage.js'
 import {drawCard} from './card.js'
@@ -123,9 +124,10 @@ function openIntro(next) {
     $('pitch').textContent = duel.rank < 6
       ? `${who} got crushed into ${rank} with ${scored(duel.score, duel.gems)}. Surely you can do better.`
       : `${who} made a ${rank} with ${scored(duel.score, duel.gems)}. Think you're harder than that?`
-  } else $('pitch').textContent = 'Every answer adds a rule. Every rule tightens the vise. Survive six and he turns into a diamond.'
+  } else if (next.poison) $('pitch').textContent = 'Two rules, one gentle and one nasty. You pick which one drops on him. Nasty scores more.'
+  else $('pitch').textContent = 'Every answer adds a rule. Every rule tightens the vise. Survive six and he turns into a diamond.'
   const streak = read('stats', {}).currentStreak
-  $('intro-foot').textContent = `${next.daily ? `Daily #${next.daily}` : 'Practice'}: ${cat.title}${next.daily && streak ? `. Streak ${streak}` : ''}`
+  $('intro-foot').textContent = `${next.daily ? `Daily #${next.daily}` : next.poison ? 'Pick your poison' : 'Practice'}: ${cat.title}${next.daily && streak ? `. Streak ${streak}` : ''}`
   show('intro')
   stage.fill(cat.items.length)
   stage.measure(true)
@@ -135,12 +137,12 @@ $('start').onclick = () => begin(pending)
 
 // Play ---------------------------------------------------------------------
 
-function begin({categoryIdx, seed, daily: day = null, duel = null}) {
+function begin({categoryIdx, seed, daily: day = null, duel = null, poison = false}) {
   audio.unlock({prime: false})
-  const vise = createVise(categoryIdx, seed)
+  const vise = poison ? createPoison(categoryIdx, seed) : createVise(categoryIdx, seed)
   const items = vise.category.items
   game = {
-    vise, day, duel, idx: 0, lives: 3, hints: 0, score: 0, used: new Map(), rounds: [],
+    vise, day, duel, poison, idx: 0, lives: 3, hints: 0, score: 0, used: new Map(), rounds: [],
     match: createMatcher(items), suggest: createAutocomplete(items),
   }
   phase = 'live'
@@ -153,6 +155,7 @@ function begin({categoryIdx, seed, daily: day = null, duel = null}) {
   $('hint').disabled = false
   $('hint').textContent = `Hint, −${HINT_COST}`
   hideShout()
+  hideOffer()
   closeSuggestions()
   paintRules()
   paintRail()
@@ -240,6 +243,45 @@ function hideShout() {
   $('gap').classList.remove('shouting')
 }
 
+// Points for a round. In Pick your poison they come with the rule you chose.
+const worth = idx => game.vise.jaws[idx].points ?? POINTS[idx]
+
+let answerOffer = null
+function hideOffer() {
+  $('offer').hidden = true
+  answerOffer = null
+}
+// Two rules hang over him. The input keeps focus so the keyboard stays put.
+function choose() {
+  const run = game
+  const picks = offer(game.vise, game.used)
+  phase = 'choose'
+  $('answer').value = ''
+  hideShout()
+  stage.feel('scared')
+  return new Promise(done => {
+    answerOffer = i => {
+      if (game !== run || phase !== 'choose') return
+      phase = 'busy'
+      hideOffer()
+      $('answer').value = ''
+      $('answer').focus({preventScroll: true})
+      audio.stamp(picks[i].nasty ? 4 : 1)
+      game.vise.jaws.push(picks[i])
+      done()
+    }
+    $('offer-picks').replaceChildren(...picks.map((j, i) => {
+      const b = el('button', {type: 'button', className: 'pick' + (j.nasty ? ' nasty' : '')},
+        el('b', {textContent: j.rule.label}),
+        el('span', {}, j.nasty ? 'Nasty' : 'Gentle', el('i', {textContent: `+${j.points}`})))
+      b.onmousedown = e => e.preventDefault()
+      b.onclick = () => answerOffer?.(i)
+      return b
+    }))
+    $('offer').hidden = false
+  })
+}
+
 async function tighten() {
   const run = game
   const {vise} = game
@@ -264,7 +306,7 @@ async function tighten() {
       $('count').classList.remove('hit')
       void $('count').offsetWidth
       $('count').classList.add('hit')
-      say(`${before - now === 1 ? 'Just one' : `${before - now} ${vise.category.plural}`} crushed. This round is worth ${POINTS[idx]}.`)
+      say(`${before - now === 1 ? 'Just one' : `${before - now} ${vise.category.plural}`} crushed. This round is worth ${worth(idx)}.`)
       calmSkip()
       phase = 'live' // playable from the impact, not from the end of the wobble
       paintLength()
@@ -274,6 +316,7 @@ async function tighten() {
   if (game === run) layout()
 }
 
+for (const id of ['go', 'hint', 'skip']) $(id).onmousedown = e => e.preventDefault() // taps must not close the keyboard
 $('form').onsubmit = async e => {
   e.preventDefault()
   const input = $('answer')
@@ -313,9 +356,9 @@ $('form').onsubmit = async e => {
 
   phase = 'busy'
   const tier = tierOf(vise.category.id, res.item)
-  const gain = POINTS[idx]
+  const gain = worth(idx)
   game.used.set(res.item.name, idx + 1)
-  game.rounds.push({answer: res.item.name, tier, gain})
+  game.rounds.push({answer: res.item.name, tier, gain, nasty: vise.jaws[idx].nasty})
   paintRail()
   say('')
   // Tick every rule off in turn, so it is plain that all of them counted.
@@ -336,8 +379,11 @@ $('form').onsubmit = async e => {
 
 // Next round, or the grand finale after the sixth.
 async function onward() {
-  if (game.idx < 5) return tighten()
   const run = game
+  if (game.idx < 5) {
+    if (game.poison) await choose()
+    return game === run && tighten()
+  }
   phase = 'over'
   hideShout()
   $('count').style.visibility = 'hidden'
@@ -493,13 +539,13 @@ function finish() {
   const {vise, rounds, lives, hints, day, duel, idx, score} = game
   const reached = rounds.length
   const answered = rounds.filter(r => r.answer).length
-  const rank = rankOf({answered, reached, livesLeft: lives, hintsUsed: hints})
+  const rank = rankOf({answered, reached, livesLeft: lives, hintsUsed: hints, full: !game.poison || score === 100})
   const used = new Set(rounds.map(r => r.answer))
   const run = {
-    v: 2, categoryIdx: vise.categoryIdx, categoryTitle: vise.category.title, seed: vise.seed, daily: day,
+    v: 2, poison: game.poison, categoryIdx: vise.categoryIdx, categoryTitle: vise.category.title, seed: vise.seed, daily: day,
     reached, answered, livesLeft: lives, hintsUsed: hints, score, gems: rounds.filter(r => r.tier === 2).length,
     rank, rankName: RANKS[rank].name, roast: RANKS[rank].roast, rounds, why: game.why || null,
-    log: vise.jaws.map((j, i) => ({rule: i ? j.rule.label : j.rule.label.replace(/^Name an?/, 'Any'), fit: j.poolCount, ...rounds[i]})),
+    log: vise.jaws.map((j, i) => ({rule: i ? j.rule.label : j.rule.label.replace(/^Name an?/, 'Any'), fit: j.poolCount, nasty: j.nasty, passed: j.passed, ...rounds[i]})),
     saved: reached < 6 ? vise.jaws[idx].survivors.filter(s => !used.has(s.name)).sort((a, b) => tierOf(vise.category.id, a) - tierOf(vise.category.id, b)).slice(0, 4).map(s => s.name) : [],
   }
   const s = {played: 0, cleared: 0, currentStreak: 0, bestStreak: 0, lastDailyDay: 0, ...read('stats', {})}
@@ -522,7 +568,7 @@ function results(run, duel = null, fresh = false) {
   $('count').style.visibility = ''
   game ||= {idx: run.reached, rounds: run.rounds, duel}
   paintRail()
-  $('r-meta').textContent = `${run.daily ? `Daily #${run.daily}` : 'Practice'}: ${run.categoryTitle}`
+  $('r-meta').textContent = `${run.daily ? `Daily #${run.daily}` : run.poison ? 'Pick your poison' : 'Practice'}: ${run.categoryTitle}`
   $('r-rank').textContent = run.rankName
   $('r-roast').textContent = run.why === 'gave up' ? 'You gave up on him. He saw.' : run.roast
   $('r-of').textContent = `out of 100${run.gems ? `, with ${plural(run.gems, 'rare answer')} ${'💎'.repeat(run.gems)}` : ''}`
@@ -541,7 +587,7 @@ function results(run, duel = null, fresh = false) {
   $('log').replaceChildren(...run.log.map((r, i) => {
     const row = el('li', {},
       el('i'),
-      el('span', {}, el('b', {textContent: r.answer || (r.missed ? `Skipped. ${r.missed} fit` : i === run.reached ? (run.why === 'gave up' ? 'Gave up' : 'Crushed here') : 'Never got here')}), el('small', {textContent: `${r.rule}, ${r.fit} fit`})),
+      el('span', {}, el('b', {textContent: r.answer || (r.missed ? `Skipped. ${r.missed} fit` : i === run.reached ? (run.why === 'gave up' ? 'Gave up' : 'Crushed here') : 'Never got here')}), el('small', {textContent: `${r.passed ? (r.nasty ? 'Nasty: ' : 'Gentle: ') : ''}${r.rule}, ${r.fit} fit`}), ...(r.passed ? [el('small', {className: 'passed', textContent: `You passed on: ${r.passed}`})] : [])),
       el('span', {className: r.tier === 2 ? 'rare' : '', textContent: r.answer ? `+${r.gain}${r.tier === 2 ? ' 💎' : ''}` : r.missed ? '0' : ''}))
     row.style.setProperty('--c', r.answer ? RAIL[i] : '#262a32')
     return row
@@ -550,6 +596,7 @@ function results(run, duel = null, fresh = false) {
   $('saved').hidden = !run.saved.length
   $('saved').textContent = `Would have saved him: ${run.saved.join(', ')}`
   $('handle').value = read('handle', '')
+  $('again').textContent = run.poison ? 'Play again' : 'Practice'
   const streak = read('stats', {}).currentStreak || 0
   $('r-foot').textContent = `Next daily in ${untilNext()}.${streak > 1 ? ` Streak ${streak}.` : ''} We pick what counts as rare.`
   $('notice').textContent = ''
@@ -610,12 +657,22 @@ $('save-card').onclick = async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   notice('Card saved.')
 }
-$('again').onclick = openMenu
+$('again').onclick = () => {
+  if (!shownRun?.poison) return openMenu()
+  clearHash()
+  begin({...freshPoison(), poison: true})
+}
+// A different category from the last one, from those with plenty of answers.
+function freshPoison() {
+  const ids = CATEGORIES.map((c, i) => i).filter(i => CATEGORIES[i].items.length >= 45 && i !== shownRun?.categoryIdx)
+  return {categoryIdx: ids[Math.floor(Math.random() * ids.length)], seed: randomSeed(), poison: true}
+}
 $('handle').oninput = e => save('handle', sanitizeHandle(e.target.value))
 
 // Menu ---------------------------------------------------------------------
 
 const modal = $('modal')
+let poisonOn = read('poison', true)
 function clearHash() {
   if (location.hash && !offline) history.replaceState(null, '', location.pathname + location.search)
 }
@@ -651,7 +708,17 @@ function openMenu() {
     h('Today'),
     option(`Daily #${daily.dayNum}: ${CATEGORIES[daily.categoryIdx].title}`, read('day:' + daily.dayNum, null) ? 'See result' : 'Play', openDaily),
     h('Practice'),
-    ...CATEGORIES.map((cat, i) => option(cat.title, `${cat.items.length} answers`, () => begin({categoryIdx: i, seed: randomSeed()}))),
+    p(`Pick your poison is a test. After each answer you choose which of two rules drops. Nasty rules score up to 100 in total, gentle ones up to ${GENTLE.reduce((a, b) => a + b)}.`),
+    (() => {
+      const b = el('button', {id: 'poison', className: 'opt'}, el('span', {textContent: 'Pick your poison'}), el('small', {textContent: poisonOn ? 'On' : 'Off'}))
+      b.onclick = () => {
+        poisonOn = !poisonOn
+        save('poison', poisonOn)
+        b.lastChild.textContent = poisonOn ? 'On' : 'Off'
+      }
+      return b
+    })(),
+    ...CATEGORIES.map((cat, i) => option(cat.title, `${cat.items.length} answers`, () => begin({categoryIdx: i, seed: randomSeed(), poison: poisonOn}))),
     h('Your record'),
     el('div', {className: 'nums'}, stat(s.played, 'Played'), stat(s.cleared, 'Diamonds'), stat(s.bestStreak, 'Best streak'), stat(s.bestScore, 'Best score')),
     h('No sound on your phone?'),
@@ -682,21 +749,29 @@ document.addEventListener('keydown', e => {
     e.preventDefault()
     begin(pending)
   }
+  if (phase === 'choose') {
+    const i = {1: 0, ArrowLeft: 0, 2: 1, ArrowRight: 1}[e.key]
+    if (i != null && !$('offer').contains(document.activeElement)) {
+      e.preventDefault()
+      answerOffer?.(i)
+    } else if (e.key.length === 1 && e.key !== ' ') e.preventDefault()
+  }
   if (phase === 'live' && e.key.length === 1 && document.activeElement === document.body) $('answer').focus()
 })
 
 function route() {
   daily = dailyMeta()
+  if (location.hash === '#poison') return openIntro(freshPoison())
   const duel = decodeDuel(location.hash)
   if (!duel) return openDaily()
   // A challenge on today's puzzle is today's puzzle. Nobody should play it twice.
-  const today = duel.seed === daily.seed && duel.categoryIdx === daily.categoryIdx
+  const today = !duel.poison && duel.seed === daily.seed && duel.categoryIdx === daily.categoryIdx
   const done = today && read('day:' + daily.dayNum, null)
   if (done) {
     game = null
     return results(done, duel)
   }
-  openIntro({categoryIdx: duel.categoryIdx, seed: duel.seed, daily: today ? daily.dayNum : null, duel})
+  openIntro({categoryIdx: duel.categoryIdx, seed: duel.seed, daily: today ? daily.dayNum : null, duel, poison: !!duel.poison})
 }
 addEventListener('hashchange', route)
 route()

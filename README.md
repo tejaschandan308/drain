@@ -26,6 +26,10 @@ Rare answers earn a 💎, which breaks ties but adds no points. What counts as r
 
 Finish with all six answered for a Diamond, all three lives and no hint for a Flawless diamond, or with a skip for a Rough diamond. Run out of lives and you are somewhere between Dust and Graphite.
 
+## Pick your poison (test, Practice only)
+
+After each answer the player picks which of two rules drops. Nasty rules leave fewer answers and pay the full round points, so 100 needs five nasty picks. Gentle ones top out at 62. Turn it off in the menu to compare, or open `#poison` to jump straight in. Offers come from `poison.js` and depend only on the seed and the picks so far, so challenge links (`#duel=5-…`) stay fair.
+
 ## Dailies
 
 The first 14 are hand-picked in `public/dailies.js`: a list of categories and rule ids. After those, the generator takes over. Early rules are always gentle and about things people know, not spelling.

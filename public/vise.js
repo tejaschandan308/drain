@@ -878,7 +878,7 @@ export const CATEGORIES = [
 ]
 
 // Mulberry32 deterministic PRNG seeded from string.
-function hashSeed(str) {
+export function hashSeed(str) {
   let h = 1779033703 ^ str.length
   for (let i = 0; i < str.length; i++) {
     h = Math.imul(h ^ str.charCodeAt(i), 3432918353)
@@ -891,7 +891,7 @@ function hashSeed(str) {
   return (h >>> 0) || 1
 }
 
-function mulberry32(a) {
+export function mulberry32(a) {
   return () => {
     a |= 0
     a = (a + 0x6d2b79f5) | 0
@@ -920,9 +920,9 @@ const RATIO_BOUNDS = [
   [0.24, 0.8],
   [0.22, 0.75],
 ]
-const EASY = ['no-S', 'no-R', 'no-O', 'start-am', 'start-nz']
+export const EASY = ['no-S', 'no-R', 'no-O', 'start-am', 'start-nz']
 
-function conflictsRule(rule, chosen) {
+export function conflictsRule(rule, chosen) {
   for (const r of chosen) {
     if (r.group === rule.group) return true
     // Don't pair no-X and has-X on the same letter
@@ -1143,27 +1143,28 @@ export function sanitizeHandle(raw) {
   return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)
 }
 
+// 4 is the normal game, 5 is Pick your poison.
 // 4-category-seed-score-gems-rank-rounds reached-name
 export function encodeDuel(run, offline = false) {
   const handle = sanitizeHandle(run.handle)
-  const code = [4, run.categoryIdx, run.seed, run.score, run.gems, run.rank, run.reached, ...(handle ? [handle] : [])].join('-')
+  const code = [run.poison ? 5 : 4, run.categoryIdx, run.seed, run.score, run.gems, run.rank, run.reached, ...(handle ? [handle] : [])].join('-')
   return offline ? `VISE-${code}` : `#duel=${code}`
 }
 
 export function decodeDuel(str) {
-  const m = String(str || '').trim().match(/^(?:#duel=|VISE-)4-([0-7])-([A-Z0-9]{2,10})-(100|\d{1,2})-([0-6])-([0-8])-([0-6])(?:-([A-Z0-9]{1,10}))?$/i)
+  const m = String(str || '').trim().match(/^(?:#duel=|VISE-)([45])-([0-7])-([A-Z0-9]{2,10})-(100|\d{1,2})-([0-6])-([0-8])-([0-6])(?:-([A-Z0-9]{1,10}))?$/i)
   if (!m) return null
-  return {categoryIdx: +m[1], seed: m[2].toUpperCase(), score: +m[3], gems: +m[4], rank: +m[5], reached: +m[6], handle: sanitizeHandle(m[7] || '')}
+  return {categoryIdx: +m[2], seed: m[3].toUpperCase(), score: +m[4], gems: +m[5], rank: +m[6], reached: +m[7], handle: sanitizeHandle(m[8] || ''), ...(m[1] === '5' && {poison: true})}
 }
 
 const HEAT = ['🟦', '🟪', '🟥', '🟧', '🟨', '⬜']
 export function shareText(run, url) {
   const row = HEAT.map((h, i) => {
     const round = run.rounds[i]
-    return round ? (round.answer ? h : '⏩') : i === run.rounds.length ? '💥' : '⬛'
+    return round ? (!round.answer ? '⏩' : round.nasty ? '😈' : h) : i === run.rounds.length ? '💥' : '⬛'
   }).join('')
   return [
-    `THE VISE ${run.daily ? '#' + run.daily : 'practice'}: ${run.categoryTitle}`,
+    `THE VISE ${run.daily ? '#' + run.daily : run.poison ? 'Pick your poison' : 'practice'}: ${run.categoryTitle}`,
     `${row} ${run.rankName}`,
     `${run.score}/100${run.gems ? ` with ${run.gems} 💎` : ''}`,
     url,
